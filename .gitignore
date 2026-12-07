@@ -1,0 +1,10 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Local window settings (ports and BLE address of this computer)
+hoops_control/hoops_control_settings.json
+
+# macOS
+.DS_Store

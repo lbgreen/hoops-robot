@@ -1,0 +1,104 @@
+# Hoops robot: tilt servo and shooting servo
+# Hoops 로봇: 기울기 서보와 발사 서보
+
+The tilt part is copied unchanged from the [180° test sketch](../hoops_bluetooth_angle_180/README.md): same pins, pulses, commands and replies. This sketch adds the **360° continuous-rotation servo on D6** that turns the partial pinion. The test sketch stays as it is; upload it again at any time to go back.
+
+기울기 부분은 [180° 시험 스케치](../hoops_bluetooth_angle_180/README.md)에서 그대로 복사했습니다: 핀, 펄스, 명령, 응답이 같습니다. 이 스케치는 부분 피니언을 돌리는 **D6의 360° 연속 회전 서보**를 더합니다. 시험 스케치는 그대로 두며, 언제든 다시 업로드해 되돌릴 수 있습니다.
+
+## Wiring
+## 배선
+
+Same as the test sketch, plus:
+
+시험 스케치와 같고, 다음을 추가합니다.
+
+| Connection<br>연결 | Pin or supply<br>핀 또는 전원 |
+| --- | --- |
+| 360° servo signal (orange/yellow)<br>360° 서보 신호(주황/노랑) | Uno D6 |
+| 360° servo power (red)<br>360° 서보 전원(빨강) | The same separate 5–6 V supply as the tilt servo, at least 3 A for both, better 5 A<br>기울기 서보와 같은 별도의 5~6V 전원, 두 서보 합쳐 최소 3A, 가능하면 5A |
+| 360° servo ground (brown/black)<br>360° 서보 GND(갈색/검정) | Supply ground **and** Uno GND<br>전원 GND **및** Uno GND |
+
+A 470–1000 µF capacitor across the servo supply, close to the servos, reduces the voltage dips that can restart the Uno.
+
+서보 가까이에서 서보 전원 양단에 470~1000µF 커패시터를 달면 Uno를 다시 시작하게 만드는 전압 강하가 줄어듭니다.
+
+## Running without USB (standalone)
+## USB 없이 실행(단독 동작)
+
+Nothing moves at power-on. Both servo pins stay LOW, with no pulses, until the control window (over USB or BLE) sends `C` or `A90` for the tilt, or `F` or `FC` for the shooter. The status queries the window sends when it connects (`?`, `F?`, `V`) move nothing either.
+
+전원을 켜도 아무것도 움직이지 않습니다. 제어 창이 (USB나 BLE로) 기울기에 `C` 또는 `A90`, 발사에 `F` 또는 `FC`를 보낼 때까지 두 서보 핀은 펄스 없이 LOW로 있습니다. 창이 연결할 때 보내는 상태 질의(`?`, `F?`, `V`)도 아무것도 움직이지 않습니다.
+
+Check this before running on the robot's own power:
+
+로봇 자체 전원으로 돌리기 전에 다음을 확인하세요.
+
+1. **A direct wire from the servo supply ground to Uno GND.** Without it a servo may turn the wrong way or barely react. The fault can vanish as soon as USB is plugged in, because the laptop then joins the grounds.
+   **서보 전원 GND에서 Uno GND로 직접 연결한 선.** 없으면 서보가 반대로 돌거나 거의 반응하지 않을 수 있습니다. 노트북이 GND를 이어 주므로 USB를 꽂으면 증상이 사라질 수 있습니다.
+2. **Power for the Uno**, one of:
+   **Uno 전원**, 다음 중 하나:
+   - the same supply as the servos, set to 5.0 V (at most 5.5 V), into the **5V pin**; never 6 V into the 5V pin
+     서보와 같은 전원을 5.0V(최대 5.5V)로 맞춰 **5V 핀**에 연결; 5V 핀에 6V는 절대 넣지 마세요
+   - 7–12 V into **VIN** or the barrel jack
+     7~12V를 **VIN** 또는 DC 잭에 연결
+   - a USB power bank in the USB socket
+     USB 소켓에 보조 배터리 연결
+3. **With a shared supply**, run one wire pair from the supply terminals to the Uno and a separate pair to the servos, and set the current limit to at least 3 A. If the servos' current runs through the Uno's wires, or the limit cuts in, the voltage drops when the shooter starts and the Uno restarts.
+   **전원을 함께 쓸 때**는 전원 단자에서 Uno로 한 쌍, 서보로 다른 한 쌍의 선을 따로 연결하고 전류 제한을 최소 3A로 맞추세요. 서보 전류가 Uno 선을 지나가거나 전류 제한이 걸리면 발사 서보가 돌기 시작할 때 전압이 떨어져 Uno가 다시 시작합니다.
+4. **If the Uno is fed through the 5V pin and you plug in USB**, unplug the 5V wire first and keep GND connected, so that two 5 V sources do not work against each other.
+   **Uno를 5V 핀으로 공급하면서 USB를 꽂을 때**는 두 5V 전원이 서로 부딪히지 않도록 5V 선을 먼저 빼고 GND는 연결해 두세요.
+5. Optional: a 10 kΩ resistor from D9 to GND and one from D6 to GND keep the signals low during the moment the Uno starts, while its pins are not yet driven.
+   선택: D9-GND, D6-GND에 각각 10kΩ 저항을 달면 Uno가 시작하면서 핀을 아직 구동하지 않는 순간에도 신호가 LOW로 유지됩니다.
+
+Then check with `V`, or **Check power** in the control window: `vcc` should read about 4.8–5.1 V, and `up` (seconds since start) should keep growing. If `up` starts again from a small number, the Uno restarted.
+
+그다음 `V` 또는 제어 창의 **Check power**로 확인하세요. `vcc`는 약 4.8~5.1V여야 하고 `up`(시작 후 초)은 계속 늘어나야 합니다. `up`이 작은 수부터 다시 시작하면 Uno가 재시작한 것입니다.
+
+## Commands
+## 명령
+
+All tilt commands of the test sketch work unchanged (`C`, `A`–`E`, `A10`–`A170`, `?`). Added:
+
+시험 스케치의 기울기 명령(`C`, `A`~`E`, `A10`~`A170`, `?`)은 그대로 동작합니다. 추가된 명령:
+
+| Input + Enter<br>입력 후 Enter | Action<br>동작 |
+| --- | --- |
+| `F` | Single shot: turn at the shot speed for the shot time, then stop<br>한 발: 발사 속도로 발사 시간만큼 돌린 뒤 정지 |
+| `FC` | Continuous shooting until `FX` or `S`<br>`FX` 또는 `S`까지 연속 발사 |
+| `FX` | Stop the shooting servo<br>발사 서보 정지 |
+| `FV-100` … `FV100` | Shot speed in %; negative reverses the direction<br>발사 속도(%), 음수는 반대 방향 |
+| `FT50` … `FT5000` | Shot time in ms<br>발사 시간(ms) |
+| `F?` | Shooter status, speed and shot time<br>발사 상태, 속도, 발사 시간 |
+| `S` | Tilt holds its position **and** the shooter stops<br>기울기는 위치를 유지하고 **발사 서보도** 정지 |
+| `K` | Keepalive, no reply<br>연결 유지 신호, 응답 없음 |
+| `V` | Firmware version, shooter direction, the Uno's supply voltage in mV (about ±10 %) and seconds since start, e.g. `ROBOT fw=2 dir=-1 vcc=4980 up=12`<br>펌웨어 버전, 발사 방향, Uno 전원 전압(mV, 약 ±10%), 시작 후 초. 예: `ROBOT fw=2 dir=-1 vcc=4980 up=12` |
+
+Speed and shot time are stored in EEPROM and survive a restart. Defaults: 100 % and 600 ms.
+
+속도와 발사 시간은 EEPROM에 저장되어 재시작 후에도 남습니다. 기본값: 100%, 600ms.
+
+**Continuous shooting stops by itself** when no line arrives for 2 s, and the sketch then reports `INFO: shooter off, no keepalive`. The control window sends `K` every 0.5 s while shooting continuously. In a plain terminal, `FC` therefore runs for only 2 s after your last input.
+
+**연속 발사는 2초 동안 아무 줄도 오지 않으면 스스로 멈추며**, 스케치는 `INFO: shooter off, no keepalive`를 보냅니다. 제어 창은 연속 발사 중 0.5초마다 `K`를 보냅니다. 따라서 일반 터미널에서는 `FC`가 마지막 입력 후 2초만 돕니다.
+
+When it stops, the sketch sends the 1500 µs stop pulse for 0.3 s and then switches the signal off. There is no sensor on the pinion: a shot is timed, not measured.
+
+정지할 때 스케치는 1500µs 정지 펄스를 0.3초 보낸 뒤 신호를 끕니다. 피니언에는 센서가 없으므로 한 발은 측정이 아니라 시간으로 정해집니다.
+
+## Calibrating a shot
+## 한 발 보정
+
+1. **Unhook the spring** and send `F`. Check the direction. `SHOOTER_DIRECTION` in the sketch is `-1` because the first robot test turned the wrong way with `+1`; if it turns the wrong way after remounting, flip it or use a negative speed (`FV-100`).
+   **스프링을 빼고** `F`를 보내세요. 방향을 확인하세요. 로봇에서 첫 시험 때 `+1`로 반대로 돌아서 스케치의 `SHOOTER_DIRECTION`은 `-1`입니다. 다시 장착한 뒤 반대로 돌면 이 값을 바꾸거나 음수 속도(`FV-100`)를 쓰세요.
+2. Adjust `FT` until one shot turns the pinion from the end of one toothed section to the end of the next, so it stops in the gap without teeth. With two toothed sections, that is half a turn.
+   한 발에 피니언이 한 톱니 구간의 끝에서 다음 구간의 끝까지 돌아 톱니 없는 구간에서 멈추도록 `FT`를 조정하세요. 톱니 구간이 두 개면 반 바퀴입니다.
+3. Hook the spring back in and check again: the load slows the servo, so the shot time usually has to grow a little.
+   스프링을 다시 걸고 확인하세요. 부하 때문에 서보가 느려지므로 보통 발사 시간을 조금 늘려야 합니다.
+
+The timing drifts over many shots. If the pinion stops inside a toothed section, send a short shot to move it back into the gap. A switch on the pinion would make each shot exact; ask if you want to add one.
+
+여러 발을 쏘면 시간이 조금씩 어긋납니다. 피니언이 톱니 구간 안에서 멈추면 짧게 한 발을 보내 톱니 없는 구간으로 옮기세요. 피니언에 스위치를 달면 매 발이 정확해집니다. 추가하려면 요청하세요.
+
+Not yet tested on hardware. Tested on a computer: the tilt part produces the same replies and servo pulses as the test sketch, and the shooter commands, timing and EEPROM behave as described.
+
+아직 실제 하드웨어에서 시험하지 않았습니다. 컴퓨터에서 시험한 결과: 기울기 부분은 시험 스케치와 같은 응답과 서보 펄스를 내고, 발사 명령, 시간, EEPROM은 설명대로 동작합니다.
