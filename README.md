@@ -18,6 +18,8 @@ Hoops 발사 장치의 서보를 시험하기 위한 아두이노 스케치와 m
   [Uno 로봇: 기울기와 발사](hoops_robot/README.md): 180° 스케치를 그대로 두고 D6의 360° 발사 서보를 더했습니다. `F`는 시간으로 정한 한 발, `FC`/`FX`는 연속 발사 시작/정지, `FV`/`FT`는 속도와 발사 시간 설정입니다.
 - [Hoops control window](hoops_control/README.md): One window for EV3 driving (W/A/S/D), the 180° tilt servo (Start, slider, steps, allowed range) and the shooter (Armed, single shot, continuous) over USB or BLE. Without hoops_robot on the Uno, it controls tilt only.
   [Hoops 제어 창](hoops_control/README.md): EV3 주행(W/A/S/D), 180° 기울기 서보(Start, 슬라이더, 단계 이동, 허용 범위), 발사(Armed, 한 발, 연속)를 USB 또는 BLE로 한 창에서 조종합니다. Uno에 hoops_robot이 없으면 기울기만 제어합니다.
+- [Android app](android_app/README.md): The control window on a phone: EV3 driving, tilt (10–170°, presets 30–150°) and shooter, through an HC-05/HC-06 Bluetooth Classic module in place of the CC2541.
+  [안드로이드 앱](android_app/README.md): 제어 창의 폰 버전입니다. EV3 주행, 기울기(10~170°, 프리셋 30~150°), 발사를 CC2541 대신 HC-05/HC-06 일반 블루투스 모듈로 조종합니다.
 - [EV3 PC remote](ev3_pc_remote/README.md): Drives a LEGO EV3 robot from Windows over Bluetooth with W/A/S/D and a number-key speed limit.
   [EV3 PC 조종기](ev3_pc_remote/README.md): Windows에서 블루투스로 LEGO EV3 로봇을 W/A/S/D로 조종하고 숫자키로 최고 속도를 제한합니다.
 - Other sketch folders contain earlier diagnostics and sweep experiments.

@@ -8,3 +8,7 @@ hoops_control/hoops_control_settings.json
 
 # macOS
 .DS_Store
+
+# Android app build output and the local signing key (keep the key safe, never commit it)
+android_app/build/
+android_app/debug.keystore
