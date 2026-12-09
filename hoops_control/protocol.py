@@ -9,14 +9,16 @@ import struct
 # ---- Tilt servo: hoops_bluetooth_angle_180 (unchanged test sketch) ----------
 # ---- 기울기 서보: hoops_bluetooth_angle_180 (변경하지 않은 시험 스케치) -----
 
-# The sketch accepts A10..A170 only.
-# 스케치는 A10..A170만 받습니다.
-HARD_MIN_ANGLE = 10
+# The test sketch accepts A10..A170, hoops_robot v3 A60..A170. The window never
+# goes below 60 degrees with either sketch.
+# 시험 스케치는 A10..A170, hoops_robot v3는 A60..A170을 받습니다. 창은 어느
+# 스케치에서도 60도 아래로 보내지 않습니다.
+HARD_MIN_ANGLE = 60
 HARD_MAX_ANGLE = 170
 # The sketch's first move (C) always jumps to 90 degrees at full speed.
 # 스케치의 첫 이동(C)은 항상 최고 속도로 90도로 갑니다.
 START_ANGLE = 90
-PRESET_ANGLES = (30, 60, 90, 120, 150)
+PRESET_ANGLES = (60, 90, 120, 150)
 # 5 us every 20 ms with 1000 us = 180 degrees.
 # 20ms마다 5us, 1000us = 180도.
 TILT_DEG_PER_S = 45.0

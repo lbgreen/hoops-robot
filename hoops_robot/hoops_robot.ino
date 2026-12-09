@@ -1,18 +1,22 @@
 #include <EEPROM.h>
-#include <Servo.h>
 #include <SoftwareSerial.h>
 
-// Hoops robot: the tilt servo exactly as in hoops_bluetooth_angle_180, plus the
-// 360-degree shooting servo on D6. The tilt part (pins, pulses, commands,
-// replies) is copied unchanged from that test sketch, which stays as it is.
-// Hoops 로봇: hoops_bluetooth_angle_180과 똑같은 기울기 서보에 D6의 360도 발사
-// 서보를 더했습니다. 기울기 부분(핀, 펄스, 명령, 응답)은 그 시험 스케치에서 그대로
-// 복사했으며, 시험 스케치는 그대로 둡니다.
+// Hoops robot: the tilt servo as in hoops_bluetooth_angle_180, plus the
+// 360-degree shooting servo on D6. Pins, pulse widths, commands and replies of the
+// tilt part are the same as in that test sketch, which stays as it is. Since v3 the
+// tilt pulse comes from Timer1 hardware instead of the Servo library, so serial
+// traffic can no longer stretch it (that made the tilt servo twitch on each command).
+// Hoops 로봇: hoops_bluetooth_angle_180과 같은 기울기 서보에 D6의 360도 발사 서보를
+// 더했습니다. 기울기 부분의 핀, 펄스 폭, 명령, 응답은 시험 스케치와 같으며 시험
+// 스케치는 그대로 둡니다. v3부터 기울기 펄스는 Servo 라이브러리 대신 Timer1 하드웨어가
+// 만들므로 시리얼 통신이 펄스를 늘이지 못합니다(명령마다 서보가 떨리던 원인).
 
 // 180-degree positional servo (MG996R 180) on D9.
 // 180도 위치 제어 서보(MG996R 180도형)를 D9에 연결합니다.
 // Bluetooth Low Energy: CC2541/ZS-040 UART on D10/D11 at 9600 baud.
 // 저전력 블루투스: CC2541/ZS-040 UART를 D10/D11에 9600보드로 연결합니다.
+// Must stay D9: the tilt pulse is Timer1 output OC1A.
+// D9 고정: 기울기 펄스는 Timer1 출력 OC1A입니다.
 const byte SERVO_PIN = 9;
 // Arduino RX <- module TXD.
 // Arduino RX는 모듈 TXD에서 신호를 받습니다.
@@ -22,10 +26,12 @@ const byte BT_RX_PIN = 10;
 const byte BT_TX_PIN = 11;
 // 360-degree continuous-rotation servo that turns the partial pinion.
 // 부분 피니언을 돌리는 360도 연속 회전 서보.
+// Must stay D6: the Timer1 interrupts switch PORTD bit 6.
+// D6 고정: Timer1 인터럽트가 PORTD 비트 6을 바꿉니다.
 const byte SHOOTER_PIN = 6;
 // Reported by V; raise it with every change uploaded to the robot.
 // V로 보고되며, 로봇에 올리는 변경마다 올리세요.
-const byte FIRMWARE_VERSION = 2;
+const byte FIRMWARE_VERSION = 3;
 
 // Pulse width for 0 and 180 degrees. 1000..2000 us is the common spec;
 // if A10/A170 do not reach the ends, try 500..2500 after measuring.
@@ -33,9 +39,11 @@ const byte FIRMWARE_VERSION = 2;
 // A10/A170이 끝까지 안 가면 각도기로 재 보고 500..2500 등으로 바꾸세요.
 const int PULSE_0_US = 1000;
 const int PULSE_180_US = 2000;
-// The 10..170 degree range leaves room before the servo's mechanical stops.
-// 10..170도 범위는 서보의 기계적 끝 위치에 여유를 둡니다.
-const int MIN_ANGLE = 10;
+// Never below 60 degrees on the robot (the test sketch allows 10); 170 leaves
+// room before the servo's mechanical stop. Preset A (30) is therefore refused.
+// 로봇에서는 60도 아래로 절대 가지 않습니다(시험 스케치는 10도). 170도는 서보의
+// 기계적 끝 위치에 여유를 둡니다. 그래서 프리셋 A(30도)는 거부됩니다.
+const int MIN_ANGLE = 60;
 const int MAX_ANGLE = 170;
 const int CENTER_ANGLE = 90;
 const int STEP_US = 5;
@@ -76,8 +84,6 @@ enum ShooterMode : byte {
   SHOOTER_STOPPING
 };
 
-Servo angleServo;
-Servo shooterServo;
 SoftwareSerial bluetooth(BT_RX_PIN, BT_TX_PIN);
 
 struct InputState {
@@ -100,6 +106,64 @@ unsigned long shooterSince = 0;
 unsigned long lastLineMs = 0;
 
 const long PULSE_SPAN_US = PULSE_180_US - PULSE_0_US;
+
+// ---- Servo signals from Timer1 / Timer1로 만드는 서보 신호 ---------------------
+// Fast PWM mode 14, prescaler 8: 0.5 us per tick, 20 ms period.
+// Tilt (D9 = OC1A): the hardware switches the pin, no interrupt involved, so
+// SoftwareSerial, which blocks interrupts for about 1 ms per byte, cannot disturb it.
+// Shooter (D6): set high at the period start and low at OCR1B by two short
+// interrupts; serial traffic can still stretch these pulses a little, which only
+// changes the speed of the continuous-rotation servo for a moment.
+// D10 (OC1B) stays a plain input for the Bluetooth module.
+// 고속 PWM 모드 14, 분주비 8: 틱당 0.5us, 주기 20ms.
+// 기울기(D9 = OC1A): 하드웨어가 핀을 직접 바꾸고 인터럽트가 없으므로, 바이트마다 약
+// 1ms 동안 인터럽트를 막는 SoftwareSerial이 펄스를 흔들 수 없습니다.
+// 발사(D6): 주기 시작에 HIGH, OCR1B에서 LOW로 짧은 인터럽트 두 개가 바꿉니다. 시리얼
+// 통신이 이 펄스를 조금 늘일 수 있지만, 연속 회전 서보의 속도가 잠깐 바뀔 뿐입니다.
+// D10(OC1B)은 블루투스 모듈용 일반 입력으로 남습니다.
+const unsigned int SERVO_PERIOD_TICKS = 40000;
+const int SERVO_MIN_US = 500;
+const int SERVO_MAX_US = 2500;
+volatile bool shooterPulsing = false;
+
+void setupServoTimer() {
+  TCCR1A = _BV(WGM11);
+  TCCR1B = _BV(WGM13) | _BV(WGM12) | _BV(CS11);
+  ICR1 = SERVO_PERIOD_TICKS - 1;
+  OCR1A = 1500 * 2;
+  OCR1B = 1500 * 2;
+  TIFR1 = _BV(TOV1) | _BV(OCF1B);
+  TIMSK1 = _BV(TOIE1) | _BV(OCIE1B);
+}
+
+ISR(TIMER1_OVF_vect) {
+  if (shooterPulsing) PORTD |= _BV(PORTD6);
+}
+
+ISR(TIMER1_COMPB_vect) {
+  PORTD &= ~_BV(PORTD6);
+}
+
+unsigned int usToTicks(int us) {
+  return constrain(us, SERVO_MIN_US, SERVO_MAX_US) * 2;
+}
+
+void tiltWrite(int us) {
+  OCR1A = usToTicks(us);
+}
+
+// The first pulse starts with the next period, with the width already set.
+// 첫 펄스는 다음 주기부터, 이미 정한 폭으로 나갑니다.
+void tiltAttach() {
+  TCCR1A |= _BV(COM1A1);
+}
+
+void shooterWrite(int us) {
+  unsigned int ticks = usToTicks(us);
+  noInterrupts();
+  OCR1B = ticks;
+  interrupts();
+}
 
 int angleToPulse(int angle) {
   return PULSE_0_US + (long(angle) * PULSE_SPAN_US + 90L) / 180L;
@@ -158,15 +222,15 @@ bool shooterRunning() {
 }
 
 void startShooter(ShooterMode mode) {
-  shooterServo.writeMicroseconds(shooterPulse());
-  if (!shooterServo.attached()) shooterServo.attach(SHOOTER_PIN, 500, 2500);
+  shooterWrite(shooterPulse());
+  shooterPulsing = true;
   shooterMode = mode;
   shooterSince = millis();
 }
 
 void stopShooter() {
   if (!shooterRunning()) return;
-  shooterServo.writeMicroseconds(SHOOTER_STOP_US);
+  shooterWrite(SHOOTER_STOP_US);
   shooterMode = SHOOTER_STOPPING;
   shooterSince = millis();
 }
@@ -214,7 +278,7 @@ void handleShooter(Stream &port, const char *arg, byte length) {
   if (sub == 'V' && value >= -100 && value <= 100) {
     shooter.speed = value;
     EEPROM.put(0, shooter);
-    if (shooterRunning()) shooterServo.writeMicroseconds(shooterPulse());
+    if (shooterRunning()) shooterWrite(shooterPulse());
     port.print(F("OK: speed "));
     port.println(value);
     return;
@@ -244,10 +308,9 @@ void updateShooter() {
       break;
     case SHOOTER_STOPPING:
       if (now - shooterSince >= RELEASE_AFTER_MS) {
-        shooterServo.detach();
-        // detach() can leave the pin high if it lands inside a pulse.
-        // 펄스 도중 detach()하면 핀이 HIGH로 남을 수 있습니다.
-        digitalWrite(SHOOTER_PIN, LOW);
+        // No new pulses; a pulse already running still ends at OCR1B.
+        // 새 펄스는 없으며, 이미 나가는 펄스는 OCR1B에서 끝납니다.
+        shooterPulsing = false;
         shooterMode = SHOOTER_OFF;
       }
       break;
@@ -345,7 +408,7 @@ void handleCommand(Stream &port, const InputState &input) {
   }
 
   if (angle < MIN_ANGLE || angle > MAX_ANGLE) {
-    port.println(F("ERR: use A10 through A170"));
+    port.println(F("ERR: use A60 through A170"));
     return;
   }
   if (!positioned && angle != CENTER_ANGLE) {
@@ -355,8 +418,8 @@ void handleCommand(Stream &port, const InputState &input) {
 
   if (!positioned) {
     currentUs = angleToPulse(CENTER_ANGLE);
-    angleServo.writeMicroseconds(currentUs);
-    angleServo.attach(SERVO_PIN, 500, 2500);
+    tiltWrite(currentUs);
+    tiltAttach();
     positioned = true;
   }
   targetAngle = angle;
@@ -390,10 +453,16 @@ void setup() {
   // 발사 서보는 F 또는 FC 전까지 꺼져 있습니다.
   digitalWrite(SHOOTER_PIN, LOW);
   pinMode(SHOOTER_PIN, OUTPUT);
+  setupServoTimer();
   loadShooter();
   Serial.begin(115200);
   bluetooth.begin(9600);
-  Serial.println(F("Hoops robot v2: C first, then A-E or A10..A170; F shot, FC/FX; V status"));
+  Serial.println(F("Hoops robot v3: C first, then B-E or A60..A170; F shot, FC/FX; V status"));
+  // Also over Bluetooth: if the module stayed connected through a supply dip,
+  // the control window sees that the Uno restarted and the tilt servo went limp.
+  // 블루투스로도 보냅니다: 전압 강하 중에도 모듈 연결이 유지되면, 제어 창이 Uno가
+  // 다시 시작해 기울기 서보에 힘이 빠졌다는 것을 알 수 있습니다.
+  bluetooth.println(F("Hoops robot v3 restarted"));
 }
 
 void loop() {
@@ -408,7 +477,7 @@ void loop() {
     } else {
       currentUs = max(currentUs - STEP_US, targetUs);
     }
-    angleServo.writeMicroseconds(currentUs);
+    tiltWrite(currentUs);
   }
   updateShooter();
 }

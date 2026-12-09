@@ -52,7 +52,7 @@ class LineSplitter:
         return lines
 
 
-# ---- BLE (CC2541 / ZS-040, service FFE0, characteristic FFE1) ---------------
+# ---- BLE (CC2541 / ZS-040 or HC-06 BLE, service FFE0, FFE1 + FFE2) ---------------
 
 class _BleRuntime:
     """One asyncio loop in a background thread for all bleak calls."""
@@ -93,7 +93,7 @@ def scan_ble(seconds=8.0):
         name = advertisement.local_name or device.name or "(unnamed)"
         services = " ".join(advertisement.service_uuids).lower()
         likely = "ffe0" in services or any(
-            word in name.lower() for word in ("hm", "bt", "ble", "cc2541", "hoops"))
+            word in name.lower() for word in ("hm", "bt", "ble", "cc2541", "hc-0", "hoops"))
         _ble_devices[device.address] = device
         entries.append((not likely, -advertisement.rssi, name, device.address, advertisement.rssi))
     entries.sort()
@@ -120,11 +120,19 @@ class BleTransport:
         try:
             characteristics = [
                 char for service in self.client.services for char in service.characteristics]
-            self.uart = next(
-                (c for c in characteristics if c.uuid.lower().startswith("0000ffe1-")), None)
-            if self.uart is None:
-                raise ConnectionError("Module has no UART characteristic FFE1")
-            await self.client.start_notify(self.uart, self._notify)
+
+            def find(short_uuid, prop):
+                return next((c for c in characteristics
+                             if c.uuid.lower().startswith(f"0000{short_uuid}-")
+                             and any(prop in p for p in c.properties)), None)
+
+            # CC2541/HM-10: FFE1 does both. HC-06 BLE: notify on FFE1, write on FFE2.
+            # CC2541/HM-10은 FFE1 하나로, HC-06 BLE는 FFE1로 받고 FFE2로 보냅니다.
+            notify = find("ffe1", "notify")
+            self.uart = find("ffe1", "write") or find("ffe2", "write")
+            if notify is None or self.uart is None:
+                raise ConnectionError("Module has no UART characteristic FFE1/FFE2")
+            await self.client.start_notify(notify, self._notify)
         except BaseException:
             self.closing = True
             await self.client.disconnect()

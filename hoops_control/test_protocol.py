@@ -74,9 +74,10 @@ class TiltHelpers(unittest.TestCase):
         self.assertIsNone(protocol.parse_target_reply("ERR: use A10 through A170"))
 
     def test_range(self):
-        self.assertIsNone(protocol.validate_range(10, 170))
+        self.assertIsNone(protocol.validate_range(60, 170))
         self.assertIsNone(protocol.validate_range(60, 120))
-        self.assertIsNotNone(protocol.validate_range(5, 120))     # below the sketch limit
+        self.assertIsNotNone(protocol.validate_range(59, 120))    # below the 60 deg floor
+        self.assertIsNotNone(protocol.validate_range(10, 170))
         self.assertIsNotNone(protocol.validate_range(100, 160))   # excludes the 90 deg start
         self.assertIsNotNone(protocol.validate_range(90, 90))
 

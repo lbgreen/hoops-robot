@@ -31,8 +31,8 @@ Windows에서는 `py -3.12 -m venv .venv` 후 `.venv\Scripts\python -m pip insta
    hoops_robot v2에서는 상태 줄에 Uno 전원 전압이 표시됩니다. **Check power**로 다시 물으면 4.5V 미만일 때 로그가 경고하고, 지난 확인 뒤 Uno가 재시작했으면(대개 전압 강하) 그렇게 알려 줍니다. [USB 없이 실행](../hoops_robot/README.md#running-without-usb-standalone)을 보세요.
 2. **Start** sends `C`: the servo jumps to 90° at full speed. After that, the slider (sent when you let go), the ±1°/±5° steps, the preset buttons and ↑/↓ move it slowly at about 45°/s.
    **Start**는 `C`를 보내며 서보가 최고 속도로 90°로 갑니다. 그다음 슬라이더(손을 뗄 때 전송), ±1°/±5° 단계, 미리 설정된 버튼, ↑/↓로 약 45°/초로 천천히 움직입니다.
-3. **Allowed range** limits every angle the window sends. It must lie inside 10–170° and include 90°, because the sketch always starts at 90°. The range is saved on this computer in `hoops_control_settings.json`, not on the Arduino. Commands typed into the **Arduino command** box are not limited.
-   **Allowed range**는 창이 보내는 모든 각도를 제한합니다. 스케치가 항상 90°에서 시작하므로 10~170° 안에 있고 90°를 포함해야 합니다. 범위는 아두이노가 아니라 이 컴퓨터의 `hoops_control_settings.json`에 저장됩니다. **Arduino command** 칸에 직접 입력한 명령은 제한되지 않습니다.
+3. **Allowed range** limits every angle the window sends. It must lie inside 60–170° and include 90°, because the sketch always starts at 90°. The window never sends less than 60°, and hoops_robot v3 refuses anything below 60° itself. The range is saved on this computer in `hoops_control_settings.json`, not on the Arduino. Commands typed into the **Arduino command** box are not limited.
+   **Allowed range**는 창이 보내는 모든 각도를 제한합니다. 스케치가 항상 90°에서 시작하므로 60~170° 안에 있고 90°를 포함해야 합니다. 창은 60° 미만을 보내지 않으며, hoops_robot v3도 60° 미만을 스스로 거부합니다. 범위는 아두이노가 아니라 이 컴퓨터의 `hoops_control_settings.json`에 저장됩니다. **Arduino command** 칸에 직접 입력한 명령은 제한되지 않습니다.
 4. **Hold here** sends `S` and then asks the Arduino where the servo stopped.
    **Hold here**는 `S`를 보낸 뒤 서보가 멈춘 위치를 아두이노에 묻습니다.
 
