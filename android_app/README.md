@@ -36,6 +36,10 @@ Keep the module on D10/D11. On D0/D1 an HC module can be used to upload sketches
 
 모듈은 D10/D11에 연결하세요. D0/D1에 연결하면 HC 모듈로 스케치를 무선 업로드할 수 있게 됩니다. 서보 전원과 GND는 [hoops_robot](../hoops_robot/README.md#running-without-usb-standalone)의 설명대로 연결하세요.
 
+Without the resistors (German): [VERKABELUNG_OHNE_WIDERSTAENDE_de.md](VERKABELUNG_OHNE_WIDERSTAENDE_de.md)
+
+저항 없이 배선할 때(독일어): [VERKABELUNG_OHNE_WIDERSTAENDE_de.md](VERKABELUNG_OHNE_WIDERSTAENDE_de.md)
+
 ## Install and pair
 ## 설치와 페어링
 
