@@ -71,7 +71,9 @@ The tilt commands of the test sketch work the same (`C`, `B`–`E`, `?`), except
 | `F?` | Shooter status, speed and shot time<br>발사 상태, 속도, 발사 시간 |
 | `S` | Tilt holds its position **and** the shooter stops<br>기울기는 위치를 유지하고 **발사 서보도** 정지 |
 | `K` | Keepalive, no reply<br>연결 유지 신호, 응답 없음 |
-| `V` | Firmware version, shooter direction, the Uno's supply voltage in mV (about ±10 %) and seconds since start, e.g. `ROBOT fw=3 dir=-1 vcc=4980 up=12`<br>펌웨어 버전, 발사 방향, Uno 전원 전압(mV, 약 ±10%), 시작 후 초. 예: `ROBOT fw=3 dir=-1 vcc=4980 up=12` |
+| `V` | Firmware version, shooter direction, the Uno's supply voltage in mV (about ±10 %) and seconds since start, e.g. `ROBOT fw=4 dir=-1 vcc=4980 up=12`<br>펌웨어 버전, 발사 방향, Uno 전원 전압(mV, 약 ±10%), 시작 후 초. 예: `ROBOT fw=4 dir=-1 vcc=4980 up=12` |
+| `R10` … `R600` | Tilt speed in °/s, stored in EEPROM; default 120 (the test sketch moves at 45). The servo cannot go faster than its own top speed (about 300°/s under load)<br>기울기 속도(°/초), EEPROM에 저장; 기본값 120(시험 스케치는 45). 서보 자체 최고 속도(부하 시 약 300°/초)보다 빠를 수는 없습니다 |
+| `R?` | Tilt speed, e.g. `TILT speed=120`<br>기울기 속도. 예: `TILT speed=120` |
 
 Speed and shot time are stored in EEPROM and survive a restart. Defaults: 100 % and 600 ms.
 

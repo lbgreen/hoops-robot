@@ -29,16 +29,16 @@ Windows에서는 `py -3.12 -m venv .venv` 후 `.venv\Scripts\python -m pip insta
    With hoops_robot v2 the status line then shows the Uno's supply voltage. **Check power** asks again: the log warns below 4.5 V, and says so if the Uno restarted since the last check, which usually means a supply dip. See [running without USB](../hoops_robot/README.md#running-without-usb-standalone).
    **USB**(케이블, `/dev/cu.usbmodem…` 같은 포트) 또는 **BLE**(**Refresh**로 검색 후 FFE0을 알리는 모듈 선택)를 고르고 **Connect**를 누르세요. 창은 상태 질의(`?`, `F?`, `V`)만 보내므로 아무것도 움직이지 않습니다. USB에서는 포트를 열 때 Uno가 다시 시작됩니다.
    hoops_robot v2에서는 상태 줄에 Uno 전원 전압이 표시됩니다. **Check power**로 다시 물으면 4.5V 미만일 때 로그가 경고하고, 지난 확인 뒤 Uno가 재시작했으면(대개 전압 강하) 그렇게 알려 줍니다. [USB 없이 실행](../hoops_robot/README.md#running-without-usb-standalone)을 보세요.
-2. **Start** sends `C`: the servo jumps to 90° at full speed. After that, the slider (sent when you let go), the ±1°/±5° steps, the preset buttons and ↑/↓ move it slowly at about 45°/s.
-   **Start**는 `C`를 보내며 서보가 최고 속도로 90°로 갑니다. 그다음 슬라이더(손을 뗄 때 전송), ±1°/±5° 단계, 미리 설정된 버튼, ↑/↓로 약 45°/초로 천천히 움직입니다.
+2. **Start** sends `C`: the servo jumps to 90° at full speed. After that, the slider (sent when you let go), the ±1°/±5° steps, the preset buttons and ↑/↓ move it at the **Tilt speed**: 45°/s with the test sketch; with hoops_robot v4 set it in the window and press **Save to Arduino** (10–600°/s, stored on the Arduino).
+   **Start**는 `C`를 보내며 서보가 최고 속도로 90°로 갑니다. 그다음 슬라이더(손을 뗄 때 전송), ±1°/±5° 단계, 미리 설정된 버튼, ↑/↓로 **Tilt speed**의 속도로 움직입니다. 시험 스케치에서는 45°/초이고, hoops_robot v4에서는 창에서 정한 뒤 **Save to Arduino**를 누르세요(10~600°/초, 아두이노에 저장).
 3. **Allowed range** limits every angle the window sends. It must lie inside 60–170° and include 90°, because the sketch always starts at 90°. The window never sends less than 60°, and hoops_robot v3 refuses anything below 60° itself. The range is saved on this computer in `hoops_control_settings.json`, not on the Arduino. Commands typed into the **Arduino command** box are not limited.
    **Allowed range**는 창이 보내는 모든 각도를 제한합니다. 스케치가 항상 90°에서 시작하므로 60~170° 안에 있고 90°를 포함해야 합니다. 창은 60° 미만을 보내지 않으며, hoops_robot v3도 60° 미만을 스스로 거부합니다. 범위는 아두이노가 아니라 이 컴퓨터의 `hoops_control_settings.json`에 저장됩니다. **Arduino command** 칸에 직접 입력한 명령은 제한되지 않습니다.
 4. **Hold here** sends `S` and then asks the Arduino where the servo stopped.
    **Hold here**는 `S`를 보낸 뒤 서보가 멈춘 위치를 아두이노에 묻습니다.
 
-The window does not poll the Arduino: every SoftwareSerial reply can make the servo twitch. The position shown while moving is estimated from the 45°/s ramp. Angles are servo angles, not the measured launch angle.
+The window does not poll the Arduino: every SoftwareSerial reply can make the servo twitch. The position shown while moving is estimated from the tilt speed. Angles are servo angles, not the measured launch angle.
 
-창은 아두이노 상태를 주기적으로 묻지 않습니다. SoftwareSerial 응답마다 서보가 떨릴 수 있기 때문입니다. 이동 중 표시되는 위치는 45°/초 기준의 추정값입니다. 각도는 측정된 발사 각도가 아니라 서보 각도입니다.
+창은 아두이노 상태를 주기적으로 묻지 않습니다. SoftwareSerial 응답마다 서보가 떨릴 수 있기 때문입니다. 이동 중 표시되는 위치는 기울기 속도 기준의 추정값입니다. 각도는 측정된 발사 각도가 아니라 서보 각도입니다.
 
 If the log says the Arduino restarted, the Uno lost power for a moment. Check the servo supply and shared ground, then press **Start** again.
 

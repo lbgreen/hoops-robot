@@ -93,6 +93,7 @@ class HoopsControl:
         self.tilt_goal = protocol.START_ANGLE
         self.tilt_inflight = None        # tilt command waiting for its reply
         self.tilt_next = None            # newest tilt command asked for meanwhile
+        self.tilt_speed_ok = False       # 'R?' answered (hoops_robot v4)
         self.tilt_low = int(self.settings["tilt_min"])
         self.tilt_high = int(self.settings["tilt_max"])
         self.dragging = False
@@ -265,6 +266,18 @@ class HoopsControl:
                   text=f"Inside {protocol.HARD_MIN_ANGLE}–{protocol.HARD_MAX_ANGLE}° and including "
                        "90°. Angles are servo angles, not the measured launch angle.").grid(
             row=10, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
+        speed = ttk.Frame(frame)
+        speed.grid(row=11, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        ttk.Label(speed, text="Tilt speed").pack(side="left")
+        self.tilt_speed_var = tk.StringVar(value=str(int(protocol.TILT_DEG_PER_S)))
+        ttk.Spinbox(speed, from_=protocol.MIN_TILT_SPEED, to=protocol.MAX_TILT_SPEED,
+                    increment=15, width=5, textvariable=self.tilt_speed_var).pack(
+            side="left", padx=(8, 2))
+        ttk.Label(speed, text="°/s").pack(side="left")
+        self.tilt_speed_save = ttk.Button(speed, text="Save to Arduino", takefocus=False,
+                                          command=self.save_tilt_speed)
+        self.tilt_speed_save.pack(side="left", padx=8)
 
     def _build_shooter(self, frame):
         frame.columnconfigure(0, weight=1)
@@ -660,6 +673,22 @@ class HoopsControl:
         else:
             self._tilt_allowed()
 
+    def save_tilt_speed(self):
+        try:
+            speed = int(self.tilt_speed_var.get())
+        except ValueError:
+            speed = None
+        error = protocol.validate_tilt_speed(speed)
+        if error:
+            messagebox.showerror("Tilt speed", error)
+        elif not self.arduino_label:
+            self._log("! Connect the Arduino first.")
+        elif not self.tilt_speed_ok:
+            self._log("! The tilt speed needs hoops_robot v4 on the Uno.")
+        else:
+            self.arduino.request(f"R{speed}")
+        self.root.focus_set()
+
     def _scale_moved(self, *_args):
         self.scale_label.configure(text=f"{round(self.scale_var.get())}°")
 
@@ -837,6 +866,7 @@ class HoopsControl:
                 self.boot_clock = None
             self.arduino.request("?")
             self.arduino.request("F?")
+            self.arduino.request("R?")
             self.arduino.request("V")
         elif kind == "arduino_disconnected":
             self.arduino_connecting = False
@@ -914,6 +944,8 @@ class HoopsControl:
         self.sketch_ok = self.tilt_on = False
         self.tilt_inflight = self.tilt_next = None
         self.shooter_checked = self.shooter_ok = False
+        self.tilt_speed_ok = False
+        self.tilt.speed = protocol.TILT_DEG_PER_S
         self.shot_pending = False
         self.shot_until = 0.0
         self._end_continuous()
@@ -954,6 +986,8 @@ class HoopsControl:
             self._on_vitals(reply, clock)
         elif command.upper().startswith("F"):
             self._on_shooter_reply(command.upper(), reply, clock)
+        elif command.upper().startswith("R"):
+            self._on_tilt_speed_reply(reply, clock)
         elif command == "?":
             known, on, target, current = protocol.parse_status(reply)
             self.sketch_ok = known
@@ -988,6 +1022,21 @@ class HoopsControl:
                 self._arduino_restarted()
         if command == self.tilt_inflight:
             self._tilt_done()
+
+    def _on_tilt_speed_reply(self, reply, clock):
+        speed = protocol.parse_tilt_speed(reply)
+        if speed is None:
+            if not self.tilt_speed_ok and reply.startswith("ERR"):
+                self._log(f"Tilt speed fixed at {protocol.TILT_DEG_PER_S:.0f}°/s: "
+                          "upload hoops_robot v4 to change it.")
+            return
+        # Keep the estimate continuous when the speed changes during a move.
+        # 이동 중 속도가 바뀌어도 추정 위치가 끊기지 않게 합니다.
+        self.tilt.move(self.tilt.target, clock)
+        self.tilt.speed = speed
+        self.tilt_speed_ok = True
+        self.tilt_speed_var.set(str(speed))
+        self._log(f"Tilt speed {speed}°/s.")
 
     # ---- Display ----------------------------------------------------------------------
 
@@ -1058,6 +1107,7 @@ class HoopsControl:
             self.arduino_button.configure(text="Connect")
         set_enabled(self.arduino_refresh, not self.ble_scanning)
         set_enabled(self.power_button, connected)
+        set_enabled(self.tilt_speed_save, connected and self.tilt_speed_ok)
 
         ready = connected and self.sketch_ok
         set_enabled(self.start_button, ready)

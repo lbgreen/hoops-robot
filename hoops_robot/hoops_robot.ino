@@ -31,7 +31,7 @@ const byte BT_TX_PIN = 11;
 const byte SHOOTER_PIN = 6;
 // Reported by V; raise it with every change uploaded to the robot.
 // V로 보고되며, 로봇에 올리는 변경마다 올리세요.
-const byte FIRMWARE_VERSION = 3;
+const byte FIRMWARE_VERSION = 4;
 
 // Pulse width for 0 and 180 degrees. 1000..2000 us is the common spec;
 // if A10/A170 do not reach the ends, try 500..2500 after measuring.
@@ -46,8 +46,24 @@ const int PULSE_180_US = 2000;
 const int MIN_ANGLE = 60;
 const int MAX_ANGLE = 170;
 const int CENTER_ANGLE = 90;
-const int STEP_US = 5;
+// The tilt ramps toward its target once per servo period. Speed in degrees per
+// second, set with R<deg/s> and kept in EEPROM. Default 120 so that up, shot and
+// down fit into 3 s; the test sketch moves at 45 (5 us every 20 ms). Above what the servo can do (about 300 deg/s under load)
+// the servo simply moves at its own top speed.
+// 기울기는 서보 주기마다 목표 쪽으로 이동합니다. 속도는 초당 도이며 R<deg/s>로
+// 정하고 EEPROM에 저장됩니다. 기본값 120은 올리기, 발사, 내리기가 3초 안에 들어가도록
+// 정했습니다. 시험 스케치는 45(20ms마다 5us)로 움직입니다. 서보가
+// 낼 수 있는 속도(부하 시 약 300도/초)보다 크면 서보는 자기 최고 속도로 움직입니다.
 const unsigned long STEP_INTERVAL_MS = 20;
+const int MIN_TILT_SPEED = 10;
+const int MAX_TILT_SPEED = 600;
+const int DEFAULT_TILT_SPEED = 120;
+const int TILT_EEPROM_ADDRESS = 8;
+const uint16_t TILT_MAGIC = 0x5452;
+struct TiltSettings {
+  uint16_t magic;
+  uint16_t speed;
+};
 
 // Shooting servo: speed -100..100 % means STOP_US -/+ 500 us; negative reverses.
 // 발사 서보: 속도 -100..100%는 STOP_US -/+500us이며, 음수는 반대 방향입니다.
@@ -99,6 +115,11 @@ int currentUs = 1500;
 int targetUs = 1500;
 int targetAngle = CENTER_ANGLE;
 unsigned long lastStep = 0;
+TiltSettings tilt = {TILT_MAGIC, DEFAULT_TILT_SPEED};
+// Ramp in thousandths of a microsecond, so every speed is exact on average.
+// 1/1000us 단위로 이동량을 계산해 모든 속도가 평균적으로 정확합니다.
+long stepMilliUs = 0;
+long stepRemainder = 0;
 
 ShooterSettings shooter;
 ShooterMode shooterMode = SHOOTER_OFF;
@@ -182,6 +203,42 @@ int presetAngle(char command) {
     case 'E': case 'e': return 150;
     default: return -1;
   }
+}
+
+// ---- Tilt speed / 기울기 속도 ----------------------------------------------------
+
+void setTiltSpeed(int speed) {
+  tilt.speed = speed;
+  stepMilliUs = long(speed) * PULSE_SPAN_US * STEP_INTERVAL_MS / 180L;
+}
+
+void loadTilt() {
+  TiltSettings stored;
+  EEPROM.get(TILT_EEPROM_ADDRESS, stored);
+  bool valid = stored.magic == TILT_MAGIC &&
+               stored.speed >= MIN_TILT_SPEED && stored.speed <= MAX_TILT_SPEED;
+  setTiltSpeed(valid ? stored.speed : DEFAULT_TILT_SPEED);
+}
+
+bool parseNumber(const char *text, byte length, long &value);
+
+// R? reports the speed, R<deg/s> sets and saves it (takes effect at once).
+// R?는 속도를 알려 주고, R<deg/s>는 속도를 정해 저장합니다(바로 적용).
+void handleTiltSpeed(Stream &port, const char *arg, byte length) {
+  if (length == 1 && arg[0] == '?') {
+    port.print(F("TILT speed="));
+    port.println(tilt.speed);
+    return;
+  }
+  long value = 0;
+  if (!parseNumber(arg, length, value) || value < MIN_TILT_SPEED || value > MAX_TILT_SPEED) {
+    port.println(F("ERR: send R? or R10..R600"));
+    return;
+  }
+  setTiltSpeed(value);
+  EEPROM.put(TILT_EEPROM_ADDRESS, tilt);
+  port.print(F("OK: tilt speed "));
+  port.println(value);
 }
 
 // ---- Shooting servo / 발사 서보 ------------------------------------------------
@@ -366,6 +423,10 @@ void handleCommand(Stream &port, const InputState &input) {
     printVitals(port);
     return;
   }
+  if (input.length > 1 && (input.line[0] == 'R' || input.line[0] == 'r')) {
+    handleTiltSpeed(port, input.line + 1, input.length - 1);
+    return;
+  }
 
   if (input.length == 1 && input.line[0] == '?') {
     if (!positioned) {
@@ -425,6 +486,7 @@ void handleCommand(Stream &port, const InputState &input) {
   targetAngle = angle;
   targetUs = angleToPulse(angle);
   lastStep = millis();
+  stepRemainder = 0;
   port.print(F("OK: target A"));
   port.println(angle);
 }
@@ -455,14 +517,15 @@ void setup() {
   pinMode(SHOOTER_PIN, OUTPUT);
   setupServoTimer();
   loadShooter();
+  loadTilt();
   Serial.begin(115200);
   bluetooth.begin(9600);
-  Serial.println(F("Hoops robot v3: C first, then B-E or A60..A170; F shot, FC/FX; V status"));
+  Serial.println(F("Hoops robot v4: C first, then B-E or A60..A170; R speed; F shot, FC/FX; V status"));
   // Also over Bluetooth: if the module stayed connected through a supply dip,
   // the control window sees that the Uno restarted and the tilt servo went limp.
   // 블루투스로도 보냅니다: 전압 강하 중에도 모듈 연결이 유지되면, 제어 창이 Uno가
   // 다시 시작해 기울기 서보에 힘이 빠졌다는 것을 알 수 있습니다.
-  bluetooth.println(F("Hoops robot v3 restarted"));
+  bluetooth.println(F("Hoops robot v4 restarted"));
 }
 
 void loop() {
@@ -472,10 +535,13 @@ void loop() {
   if (positioned && currentUs != targetUs &&
       millis() - lastStep >= STEP_INTERVAL_MS) {
     lastStep = millis();
+    long budget = stepMilliUs + stepRemainder;
+    int step = budget / 1000;
+    stepRemainder = budget % 1000;
     if (currentUs < targetUs) {
-      currentUs = min(currentUs + STEP_US, targetUs);
+      currentUs = min(currentUs + step, targetUs);
     } else {
-      currentUs = max(currentUs - STEP_US, targetUs);
+      currentUs = max(currentUs - step, targetUs);
     }
     tiltWrite(currentUs);
   }

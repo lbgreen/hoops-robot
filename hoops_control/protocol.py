@@ -19,12 +19,17 @@ HARD_MAX_ANGLE = 170
 # 스케치의 첫 이동(C)은 항상 최고 속도로 90도로 갑니다.
 START_ANGLE = 90
 PRESET_ANGLES = (60, 90, 120, 150)
-# 5 us every 20 ms with 1000 us = 180 degrees.
-# 20ms마다 5us, 1000us = 180도.
+# Ramp speed of the test sketch: 5 us every 20 ms with 1000 us = 180 degrees.
+# hoops_robot v4 sets its own speed with R<deg/s> (R? reports it).
+# 시험 스케치의 이동 속도: 20ms마다 5us, 1000us = 180도.
+# hoops_robot v4는 R<deg/s>로 속도를 정합니다(R?로 확인).
 TILT_DEG_PER_S = 45.0
+MIN_TILT_SPEED = 10
+MAX_TILT_SPEED = 600
 
 _STATUS_TARGET = re.compile(r"Target A(\d+), pulse (\d+) us")
 _OK_TARGET = re.compile(r"OK: target A(\d+)")
+_TILT_SPEED = re.compile(r"(?:TILT speed=|OK: tilt speed )(\d+)")
 
 
 def pulse_to_angle(us):
@@ -51,6 +56,19 @@ def parse_target_reply(reply):
     return int(match.group(1)) if match else None
 
 
+def parse_tilt_speed(reply):
+    """Speed in deg/s from 'TILT speed=120' or 'OK: tilt speed 120', else None."""
+    match = _TILT_SPEED.fullmatch(reply.strip())
+    return int(match.group(1)) if match else None
+
+
+def validate_tilt_speed(speed):
+    """Error text for an unusable tilt speed, or None."""
+    if speed is None or not MIN_TILT_SPEED <= speed <= MAX_TILT_SPEED:
+        return f"Tilt speed must be {MIN_TILT_SPEED} to {MAX_TILT_SPEED} degrees per second."
+    return None
+
+
 def validate_range(low, high):
     """Error text for an unusable tilt range, or None."""
     if not HARD_MIN_ANGLE <= low < high <= HARD_MAX_ANGLE:
@@ -69,7 +87,7 @@ def tilt_command(angle):
 
 
 class TiltEstimate:
-    """Estimated servo angle while the sketch ramps at 45 deg/s.
+    """Estimated servo angle while the sketch ramps at `speed` deg/s.
 
     The UI does not poll the Arduino: every reply sent over SoftwareSerial
     can make the servo twitch, so the position is estimated locally.
@@ -79,10 +97,11 @@ class TiltEstimate:
         self.start = START_ANGLE
         self.target = START_ANGLE
         self.since = 0.0
+        self.speed = TILT_DEG_PER_S
 
     def now(self, clock):
         distance = self.target - self.start
-        moved = (clock - self.since) * TILT_DEG_PER_S
+        moved = (clock - self.since) * self.speed
         if moved >= abs(distance):
             return self.target
         return self.start + moved * (1 if distance > 0 else -1)

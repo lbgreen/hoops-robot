@@ -91,6 +91,23 @@ class TiltHelpers(unittest.TestCase):
         self.assertAlmostEqual(tilt.now(0.6), 108.0)
         self.assertFalse(tilt.moving(2.0))
 
+    def test_estimate_follows_the_set_speed(self):
+        tilt = protocol.TiltEstimate()
+        tilt.speed = 180
+        tilt.jump(60, clock=0.0)
+        tilt.move(150, clock=0.0)
+        self.assertAlmostEqual(tilt.now(0.25), 105.0)
+        self.assertFalse(tilt.moving(0.5))
+
+    def test_tilt_speed_replies(self):
+        self.assertEqual(protocol.parse_tilt_speed("TILT speed=120"), 120)
+        self.assertEqual(protocol.parse_tilt_speed("OK: tilt speed 300\r\n"), 300)
+        self.assertIsNone(protocol.parse_tilt_speed("ERR: send R? or R10..R600"))
+        self.assertIsNone(protocol.validate_tilt_speed(10))
+        self.assertIsNone(protocol.validate_tilt_speed(600))
+        self.assertIsNotNone(protocol.validate_tilt_speed(9))
+        self.assertIsNotNone(protocol.validate_tilt_speed(None))
+
     def test_shooter_replies(self):
         self.assertEqual(protocol.parse_shooter_status("SHOOTER state=cont spd=-50 ms=1200"),
                          {"state": "cont", "speed": -50, "shot_ms": 1200})
