@@ -29,9 +29,16 @@ const byte BT_TX_PIN = 11;
 // Must stay D6: the Timer1 interrupts switch PORTD bit 6.
 // D6 고정: Timer1 인터럽트가 PORTD 비트 6을 바꿉니다.
 const byte SHOOTER_PIN = 6;
+// KY-003 hall sensor (A3144) on D3 = INT1: LOW while a magnet is in front of it.
+// D2 (INT0) works the same; other pins have no interrupt left (SoftwareSerial).
+// The magnet marks the pinion's resting place in the gap without teeth.
+// D3(INT1)의 KY-003 홀 센서(A3144): 자석이 앞에 있으면 LOW입니다.
+// D2(INT0)도 똑같이 되며, 다른 핀에는 남은 인터럽트가 없습니다(SoftwareSerial).
+// 자석은 톱니 없는 구간에서 피니언이 멈출 자리를 표시합니다.
+const byte HALL_PIN = 3;
 // Reported by V; raise it with every change uploaded to the robot.
 // V로 보고되며, 로봇에 올리는 변경마다 올리세요.
-const byte FIRMWARE_VERSION = 4;
+const byte FIRMWARE_VERSION = 5;
 
 // Pulse width for 0 and 180 degrees. 1000..2000 us is the common spec;
 // if A10/A170 do not reach the ends, try 500..2500 after measuring.
@@ -93,6 +100,23 @@ struct ShooterSettings {
 };
 const ShooterSettings DEFAULT_SHOOTER = {SHOOTER_MAGIC, 100, 600};
 
+// Hall stop (FH1): a single shot ends when the next magnet reaches the sensor;
+// the shot time (FT) is then only the safety limit. Off by default (FH0): the
+// shot is timed as before. The setting survives a restart.
+// 홀 정지(FH1): 한 발은 다음 자석이 센서에 오면 끝나고, 발사 시간(FT)은 안전
+// 한도일 뿐입니다. 기본은 꺼짐(FH0): 전처럼 시간으로 쏩니다. 재시작 후에도 남습니다.
+const int HALL_EEPROM_ADDRESS = 12;
+const uint16_t HALL_MAGIC = 0x484C;
+struct HallSettings {
+  uint16_t magic;
+  byte on;
+};
+// The sensor must see no magnet this long before a magnet can end the shot, so
+// the magnet the pinion starts on does not stop it at once.
+// 센서가 이 시간 동안 자석을 보지 않아야 자석이 발사를 끝낼 수 있습니다. 그래서
+// 피니언이 처음 서 있던 자석에서 바로 멈추지 않습니다.
+const unsigned long HALL_ARM_MS = 30;
+
 enum ShooterMode : byte {
   SHOOTER_OFF,
   SHOOTER_SHOT,
@@ -125,6 +149,11 @@ ShooterSettings shooter;
 ShooterMode shooterMode = SHOOTER_OFF;
 unsigned long shooterSince = 0;
 unsigned long lastLineMs = 0;
+
+HallSettings hall = {HALL_MAGIC, 0};
+volatile bool hallArmed = false;
+volatile bool hallHit = false;
+unsigned long hallClearSince = 0;
 
 const long PULSE_SPAN_US = PULSE_180_US - PULSE_0_US;
 
@@ -278,7 +307,41 @@ bool shooterRunning() {
   return shooterMode == SHOOTER_SHOT || shooterMode == SHOOTER_CONTINUOUS;
 }
 
+// ---- Hall sensor / 홀 센서 ------------------------------------------------------
+
+// The interrupt stops the servo itself, so a busy loop (for example while a reply
+// is being sent) cannot make the pinion overshoot.
+// 인터럽트가 서보를 직접 멈추므로, 루프가 바쁠 때(예: 응답 전송 중)에도 피니언이
+// 지나치지 않습니다.
+void hallInterrupt() {
+  if (hallArmed) {
+    OCR1B = SHOOTER_STOP_US * 2;
+    hallArmed = false;
+    hallHit = true;
+  }
+}
+
+bool magnetSeen() {
+  return digitalRead(HALL_PIN) == LOW;
+}
+
+void loadHall() {
+  HallSettings stored;
+  EEPROM.get(HALL_EEPROM_ADDRESS, stored);
+  if (stored.magic == HALL_MAGIC && stored.on <= 1) hall = stored;
+}
+
+void reportBoth(const __FlashStringHelper *text, unsigned long value) {
+  Serial.print(text);
+  Serial.println(value);
+  bluetooth.print(text);
+  bluetooth.println(value);
+}
+
 void startShooter(ShooterMode mode) {
+  hallArmed = false;
+  hallHit = false;
+  hallClearSince = millis();
   shooterWrite(shooterPulse());
   shooterPulsing = true;
   shooterMode = mode;
@@ -286,6 +349,7 @@ void startShooter(ShooterMode mode) {
 }
 
 void stopShooter() {
+  hallArmed = false;
   if (!shooterRunning()) return;
   shooterWrite(SHOOTER_STOP_US);
   shooterMode = SHOOTER_STOPPING;
@@ -330,8 +394,22 @@ void handleShooter(Stream &port, const char *arg, byte length) {
     return;
   }
 
+  if (length == 2 && sub == 'H' && arg[1] == '?') {
+    port.print(F("HALL on="));
+    port.print(hall.on);
+    port.print(F(" magnet="));
+    port.println(magnetSeen() ? 1 : 0);
+    return;
+  }
+
   long value = 0;
   if (!parseNumber(arg + 1, length - 1, value)) sub = 0;
+  if (sub == 'H' && (value == 0 || value == 1)) {
+    hall.on = value;
+    EEPROM.put(HALL_EEPROM_ADDRESS, hall);
+    port.println(value ? F("OK: hall stop on") : F("OK: hall stop off"));
+    return;
+  }
   if (sub == 'V' && value >= -100 && value <= 100) {
     shooter.speed = value;
     EEPROM.put(0, shooter);
@@ -347,14 +425,29 @@ void handleShooter(Stream &port, const char *arg, byte length) {
     port.println(value);
     return;
   }
-  port.println(F("ERR: send F, FC, FX, F?, FV-100..100 or FT50..5000"));
+  port.println(F("ERR: send F, FC, FX, F?, FH0, FH1, FH?, FV-100..100 or FT50..5000"));
 }
 
 void updateShooter() {
   unsigned long now = millis();
   switch (shooterMode) {
     case SHOOTER_SHOT:
-      if (now - shooterSince >= shooter.shotMs) stopShooter();
+      if (hallHit) {
+        stopShooter();
+        reportBoth(F("INFO: hall stop after ms "), now - shooterSince);
+      } else if (now - shooterSince >= shooter.shotMs) {
+        stopShooter();
+        if (hall.on) reportBoth(F("INFO: no magnet, stopped after ms "), shooter.shotMs);
+      } else if (hall.on && !hallArmed) {
+        if (magnetSeen()) {
+          hallClearSince = now;
+        } else if (now - hallClearSince >= HALL_ARM_MS) {
+          hallArmed = true;
+          // A magnet arriving just before arming gave its edge too early.
+          // 무장 직전에 온 자석은 신호 변화를 너무 일찍 냈습니다.
+          if (magnetSeen()) hallInterrupt();
+        }
+      }
       break;
     case SHOOTER_CONTINUOUS:
       if (now - lastLineMs >= KEEPALIVE_TIMEOUT_MS) {
@@ -518,14 +611,17 @@ void setup() {
   setupServoTimer();
   loadShooter();
   loadTilt();
+  loadHall();
+  pinMode(HALL_PIN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(HALL_PIN), hallInterrupt, FALLING);
   Serial.begin(115200);
   bluetooth.begin(9600);
-  Serial.println(F("Hoops robot v4: C first, then B-E or A60..A170; R speed; F shot, FC/FX; V status"));
+  Serial.println(F("Hoops robot v5: C first, then B-E or A60..A170; R speed; F shot, FC/FX, FH hall; V status"));
   // Also over Bluetooth: if the module stayed connected through a supply dip,
   // the control window sees that the Uno restarted and the tilt servo went limp.
   // 블루투스로도 보냅니다: 전압 강하 중에도 모듈 연결이 유지되면, 제어 창이 Uno가
   // 다시 시작해 기울기 서보에 힘이 빠졌다는 것을 알 수 있습니다.
-  bluetooth.println(F("Hoops robot v4 restarted"));
+  bluetooth.println(F("Hoops robot v5 restarted"));
 }
 
 void loop() {

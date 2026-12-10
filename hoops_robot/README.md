@@ -20,6 +20,20 @@ Same as the test sketch, plus:
 
 A 470–1000 µF capacitor across the servo supply, close to the servos, reduces the voltage dips that can restart the Uno.
 
+Hall sensor for the shot (optional, v5):
+
+홀 센서로 발사 정지(선택, v5):
+
+| KY-003 | Uno |
+| --- | --- |
+| S (signal)<br>S(신호) | D3 (D2 also works after changing `HALL_PIN`)<br>D3(`HALL_PIN`을 바꾸면 D2도 가능) |
+| middle (+)<br>가운데(+) | 5V or IOREF (5 V on the Uno R3); the A3144 needs at least 4.5 V<br>5V 또는 IOREF(Uno R3에서 5V); A3144는 최소 4.5V 필요 |
+| − | GND |
+
+Mount a magnet on the pinion so that it passes the sensor where the pinion should rest, in the gap without teeth; one magnet per gap. The A3144 reacts to one pole only: if the module's LED stays dark with the magnet in front, turn the magnet over. Keep the gap at about 2–5 mm.
+
+피니언이 톱니 없는 구간에서 멈출 자리에서 센서 앞을 지나가도록 자석을 다세요. 구간마다 자석 하나입니다. A3144는 한 극에만 반응하므로, 자석을 앞에 두어도 모듈 LED가 켜지지 않으면 자석을 뒤집으세요. 간격은 약 2~5mm로 두세요.
+
 서보 가까이에서 서보 전원 양단에 470~1000µF 커패시터를 달면 Uno를 다시 시작하게 만드는 전압 강하가 줄어듭니다.
 
 ## Running without USB (standalone)
@@ -69,9 +83,11 @@ The tilt commands of the test sketch work the same (`C`, `B`–`E`, `?`), except
 | `FV-100` … `FV100` | Shot speed in %; negative reverses the direction<br>발사 속도(%), 음수는 반대 방향 |
 | `FT50` … `FT5000` | Shot time in ms<br>발사 시간(ms) |
 | `F?` | Shooter status, speed and shot time<br>발사 상태, 속도, 발사 시간 |
+| `FH1` / `FH0` | Hall stop on / off, stored in EEPROM; off by default. On: a single shot ends when the next magnet reaches the sensor and reports `INFO: hall stop after ms 312`; the shot time `FT` is then only the safety limit (`INFO: no magnet, stopped after ms …`)<br>홀 정지 켜기/끄기, EEPROM에 저장; 기본은 꺼짐. 켜면 한 발은 다음 자석이 센서에 오면 끝나고 `INFO: hall stop after ms 312`를 보냅니다. 발사 시간 `FT`는 안전 한도일 뿐입니다(`INFO: no magnet, stopped after ms …`) |
+| `FH?` | Hall stop setting and whether the sensor sees a magnet now, e.g. `HALL on=1 magnet=0`<br>홀 정지 설정과 지금 센서가 자석을 보는지. 예: `HALL on=1 magnet=0` |
 | `S` | Tilt holds its position **and** the shooter stops<br>기울기는 위치를 유지하고 **발사 서보도** 정지 |
 | `K` | Keepalive, no reply<br>연결 유지 신호, 응답 없음 |
-| `V` | Firmware version, shooter direction, the Uno's supply voltage in mV (about ±10 %) and seconds since start, e.g. `ROBOT fw=4 dir=-1 vcc=4980 up=12`<br>펌웨어 버전, 발사 방향, Uno 전원 전압(mV, 약 ±10%), 시작 후 초. 예: `ROBOT fw=4 dir=-1 vcc=4980 up=12` |
+| `V` | Firmware version, shooter direction, the Uno's supply voltage in mV (about ±10 %) and seconds since start, e.g. `ROBOT fw=5 dir=-1 vcc=4980 up=12`<br>펌웨어 버전, 발사 방향, Uno 전원 전압(mV, 약 ±10%), 시작 후 초. 예: `ROBOT fw=5 dir=-1 vcc=4980 up=12` |
 | `R10` … `R600` | Tilt speed in °/s, stored in EEPROM; default 120 (the test sketch moves at 45). The servo cannot go faster than its own top speed (about 300°/s under load)<br>기울기 속도(°/초), EEPROM에 저장; 기본값 120(시험 스케치는 45). 서보 자체 최고 속도(부하 시 약 300°/초)보다 빠를 수는 없습니다 |
 | `R?` | Tilt speed, e.g. `TILT speed=120`<br>기울기 속도. 예: `TILT speed=120` |
 
