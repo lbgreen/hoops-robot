@@ -101,10 +101,12 @@ struct ShooterSettings {
 const ShooterSettings DEFAULT_SHOOTER = {SHOOTER_MAGIC, 100, 600};
 
 // Hall stop (FH1): a single shot ends when the next magnet reaches the sensor;
-// the shot time (FT) is then only the safety limit. Off by default (FH0): the
-// shot is timed as before. The setting survives a restart.
+// the shot time (FT) is then only the safety limit, whichever comes first. On by
+// default; FH0 times the shot as before, as a fallback if the sensor fails. The
+// setting survives a restart.
 // 홀 정지(FH1): 한 발은 다음 자석이 센서에 오면 끝나고, 발사 시간(FT)은 안전
-// 한도일 뿐입니다. 기본은 꺼짐(FH0): 전처럼 시간으로 쏩니다. 재시작 후에도 남습니다.
+// 한도이며, 먼저 오는 쪽에서 멈춥니다. 기본은 켜짐이며, 센서가 고장 나면 FH0으로
+// 전처럼 시간으로 쏩니다. 재시작 후에도 남습니다.
 const int HALL_EEPROM_ADDRESS = 12;
 const uint16_t HALL_MAGIC = 0x484C;
 struct HallSettings {
@@ -150,7 +152,7 @@ ShooterMode shooterMode = SHOOTER_OFF;
 unsigned long shooterSince = 0;
 unsigned long lastLineMs = 0;
 
-HallSettings hall = {HALL_MAGIC, 0};
+HallSettings hall = {HALL_MAGIC, 1};
 volatile bool hallArmed = false;
 volatile bool hallHit = false;
 unsigned long hallClearSince = 0;

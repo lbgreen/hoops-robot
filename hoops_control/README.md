@@ -57,7 +57,9 @@ Uno에 [hoops_robot](../hoops_robot/README.md)이 필요합니다. 시험 스케
    **Single shot** 또는 **Space**로 한 발을 쏩니다. Space를 누르고 있어도 다시 쏘지 않으며, 발사가 끝난 뒤 다시 누르세요.
 3. **Continuous** turns until **Stop continuous**, **Stop shooter**, **STOP ALL**/**Esc**, or until Armed is cleared. If the link drops, the Arduino stops by itself within 2 s.
    **Continuous**는 **Stop continuous**, **Stop shooter**, **STOP ALL**/**Esc** 또는 Armed 해제까지 돕니다. 연결이 끊기면 아두이노가 2초 안에 스스로 멈춥니다.
-4. **Speed** (negative reverses) and **Shot time** are stored on the Arduino with **Save to Arduino**. Calibrate them as described in [hoops_robot](../hoops_robot/README.md#calibrating-a-shot).
+4. **Hall stop** (hoops_robot v5, sensor on D3): a shot ends at the next magnet or at the time, whichever comes first, so the time becomes the **Safety limit**. The window allows the next shot as soon as the Arduino reports the stop, and warns if no magnet came.
+   **Hall stop**(hoops_robot v5, D3의 센서): 한 발은 다음 자석이나 시간 중 먼저 오는 쪽에서 끝나므로 시간은 **Safety limit**(안전 한도)가 됩니다. 아두이노가 정지를 알리면 창은 바로 다음 발사를 허용하고, 자석이 오지 않았으면 경고합니다.
+5. **Speed** (negative reverses) and **Shot time** are stored on the Arduino with **Save to Arduino**. Calibrate them as described in [hoops_robot](../hoops_robot/README.md#calibrating-a-shot).
    **Speed**(음수는 반대 방향)와 **Shot time**은 **Save to Arduino**로 아두이노에 저장됩니다. [hoops_robot](../hoops_robot/README.md#calibrating-a-shot)의 설명대로 보정하세요.
 
 ## EV3

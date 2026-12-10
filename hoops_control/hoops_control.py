@@ -103,6 +103,7 @@ class HoopsControl:
         # Shooter state (hoops_robot only).
         self.shooter_checked = False     # 'F?' has been answered
         self.shooter_ok = False          # ... with a SHOOTER status line
+        self.hall_ok = False             # 'FH?' answered (hoops_robot v5)
         self.shot_pending = False        # F sent, reply not yet in
         self.shot_until = 0.0            # monotonic time when the shot has stopped
         self.continuous = False
@@ -308,7 +309,12 @@ class HoopsControl:
         ttk.Spinbox(settings, from_=-100, to=100, increment=10, width=5,
                     textvariable=self.shot_speed_var).pack(side="left", padx=(6, 2))
         ttk.Label(settings, text="%").pack(side="left", padx=(0, 12))
-        ttk.Label(settings, text="Shot time").pack(side="left")
+        self.hall_var = tk.BooleanVar(value=False)
+        self.hall_check = ttk.Checkbutton(settings, text="Hall stop", variable=self.hall_var,
+                                          takefocus=False, command=self._hall_changed)
+        self.hall_check.pack(side="left", padx=(0, 12))
+        self.shot_ms_label = ttk.Label(settings, text="Shot time")
+        self.shot_ms_label.pack(side="left")
         ttk.Spinbox(settings, from_=protocol.MIN_SHOT_MS, to=protocol.MAX_SHOT_MS, increment=50,
                     width=6, textvariable=self.shot_ms_var).pack(side="left", padx=(6, 2))
         ttk.Label(settings, text="ms").pack(side="left", padx=(0, 12))
@@ -317,9 +323,10 @@ class HoopsControl:
         self.shooter_save.pack(side="left")
 
         ttk.Label(frame, style="Hint.TLabel", wraplength=420, justify="left", text=(
-            "Unhook the spring for the first tests. Shot time is how long one shot turns "
-            "the pinion; a negative speed reverses. Continuous stops by itself 2 s after "
-            "the link is lost.")).grid(row=3, column=0, sticky="w", pady=(4, 0))
+            "Unhook the spring for the first tests. With Hall stop a shot ends at the next "
+            "magnet and the time is only a safety limit; without it the time sets the shot. "
+            "A negative speed reverses. Continuous stops by itself 2 s after the link is "
+            "lost.")).grid(row=3, column=0, sticky="w", pady=(4, 0))
 
     def _build_drive(self, frame):
         frame.columnconfigure(1, weight=1)
@@ -779,6 +786,17 @@ class HoopsControl:
             self.arduino.request("F?")
         self.root.focus_set()
 
+    def _hall_changed(self):
+        wanted = self.hall_var.get()
+        self.hall_var.set(not wanted)          # shown once the Arduino confirms
+        if self._shooter_allowed(need_armed=False) and self.hall_ok:
+            self.arduino.request("FH1" if wanted else "FH0")
+        self.root.focus_set()
+
+    def _show_hall(self, on):
+        self.hall_var.set(on)
+        self.shot_ms_label.configure(text="Safety limit" if on else "Shot time")
+
     def _start_continuous(self):
         self.continuous = True
         if self.keepalive_job is None:
@@ -819,6 +837,15 @@ class HoopsControl:
             shot_ms = protocol.parse_shot_reply(reply)
             if shot_ms is not None:
                 self.shot_until = clock + shot_ms / 1000 + protocol.SHOT_RELEASE_S
+        elif command == "FH?":
+            status = protocol.parse_hall_status(reply)
+            self.hall_ok = status is not None
+            if status is not None:
+                self._show_hall(status["on"])
+                self._log("Hall stop " + ("on: a shot ends at the next magnet." if status["on"]
+                                          else "off: shots are timed."))
+        elif command in ("FH1", "FH0") and reply.startswith("OK: hall stop"):
+            self._show_hall(command == "FH1")
         elif command == "FC" and reply.startswith("OK: continuous"):
             self._start_continuous()
         elif command == "FX" and reply.startswith("OK"):
@@ -866,6 +893,7 @@ class HoopsControl:
                 self.boot_clock = None
             self.arduino.request("?")
             self.arduino.request("F?")
+            self.arduino.request("FH?")
             self.arduino.request("R?")
             self.arduino.request("V")
         elif kind == "arduino_disconnected":
@@ -881,6 +909,14 @@ class HoopsControl:
                 self._arduino_restarted()
         elif kind == "arduino_line":
             self._log(f"← {event[1]}")
+            done = protocol.parse_hall_done(event[1])
+            if done is not None:
+                # The shot has ended; the sketch takes the next F at once.
+                # 발사가 끝났으며, 스케치는 다음 F를 바로 받습니다.
+                self.shot_until = 0.0
+                if not done[0]:
+                    self._log("! No magnet reached the hall sensor: check its gap and the "
+                              "magnet's pole, or raise the safety limit.")
             if event[1].startswith("INFO: shooter off"):
                 self._end_continuous()
                 self._log("! Continuous shooting stopped: the Arduino missed the keepalive.")
@@ -944,6 +980,8 @@ class HoopsControl:
         self.sketch_ok = self.tilt_on = False
         self.tilt_inflight = self.tilt_next = None
         self.shooter_checked = self.shooter_ok = False
+        self.hall_ok = False
+        self._show_hall(False)
         self.tilt_speed_ok = False
         self.tilt.speed = protocol.TILT_DEG_PER_S
         self.shot_pending = False
@@ -1091,6 +1129,7 @@ class HoopsControl:
             text="Stop continuous" if self.continuous else "Continuous")
         set_enabled(self.shooter_stop_button, ready)
         set_enabled(self.shooter_save, ready and not busy)
+        set_enabled(self.hall_check, ready and self.hall_ok and not busy)
 
     def _update_controls(self):
         self._update_shooter_buttons()

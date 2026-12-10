@@ -132,6 +132,8 @@ SHOT_RELEASE_S = 0.3
 KEEPALIVE_S = 0.5
 
 _SHOOTER_STATUS = re.compile(r"SHOOTER state=(\w+) spd=(-?\d+) ms=(\d+)")
+_HALL_STATUS = re.compile(r"HALL on=([01]) magnet=([01])")
+_HALL_DONE = re.compile(r"INFO: (hall stop|no magnet, stopped) after ms (\d+)")
 _SHOT_STARTED = re.compile(r"OK: shot (\d+) ms")
 
 
@@ -148,6 +150,22 @@ def parse_shot_reply(reply):
     """Shot length in ms from 'OK: shot 600 ms', else None."""
     match = _SHOT_STARTED.fullmatch(reply.strip())
     return int(match.group(1)) if match else None
+
+
+def parse_hall_status(reply):
+    """{'on', 'magnet'} from 'HALL on=1 magnet=0' (hoops_robot v5), else None."""
+    match = _HALL_STATUS.fullmatch(reply.strip())
+    if not match:
+        return None
+    return {"on": match.group(1) == "1", "magnet": match.group(2) == "1"}
+
+
+def parse_hall_done(line):
+    """(stopped_by_magnet, ms) from the sketch's end-of-shot INFO line, else None."""
+    match = _HALL_DONE.fullmatch(line.strip())
+    if not match:
+        return None
+    return match.group(1) == "hall stop", int(match.group(2))
 
 
 def validate_shooter(speed, shot_ms):

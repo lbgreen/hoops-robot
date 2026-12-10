@@ -83,7 +83,7 @@ The tilt commands of the test sketch work the same (`C`, `B`–`E`, `?`), except
 | `FV-100` … `FV100` | Shot speed in %; negative reverses the direction<br>발사 속도(%), 음수는 반대 방향 |
 | `FT50` … `FT5000` | Shot time in ms<br>발사 시간(ms) |
 | `F?` | Shooter status, speed and shot time<br>발사 상태, 속도, 발사 시간 |
-| `FH1` / `FH0` | Hall stop on / off, stored in EEPROM; off by default. On: a single shot ends when the next magnet reaches the sensor and reports `INFO: hall stop after ms 312`; the shot time `FT` is then only the safety limit (`INFO: no magnet, stopped after ms …`)<br>홀 정지 켜기/끄기, EEPROM에 저장; 기본은 꺼짐. 켜면 한 발은 다음 자석이 센서에 오면 끝나고 `INFO: hall stop after ms 312`를 보냅니다. 발사 시간 `FT`는 안전 한도일 뿐입니다(`INFO: no magnet, stopped after ms …`) |
+| `FH1` / `FH0` | Hall stop on / off, stored in EEPROM; on by default, `FH0` only as a fallback if the sensor fails. On: a single shot ends when the next magnet reaches the sensor and reports `INFO: hall stop after ms 312`; the shot time `FT` is then only the safety limit (`INFO: no magnet, stopped after ms …`)<br>홀 정지 켜기/끄기, EEPROM에 저장; 기본은 켜짐이며 `FH0`은 센서 고장 시 대비용입니다. 켜면 한 발은 다음 자석이 센서에 오면 끝나고 `INFO: hall stop after ms 312`를 보냅니다. 발사 시간 `FT`는 안전 한도일 뿐입니다(`INFO: no magnet, stopped after ms …`) |
 | `FH?` | Hall stop setting and whether the sensor sees a magnet now, e.g. `HALL on=1 magnet=0`<br>홀 정지 설정과 지금 센서가 자석을 보는지. 예: `HALL on=1 magnet=0` |
 | `S` | Tilt holds its position **and** the shooter stops<br>기울기는 위치를 유지하고 **발사 서보도** 정지 |
 | `K` | Keepalive, no reply<br>연결 유지 신호, 응답 없음 |

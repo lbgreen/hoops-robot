@@ -108,6 +108,15 @@ class TiltHelpers(unittest.TestCase):
         self.assertIsNotNone(protocol.validate_tilt_speed(9))
         self.assertIsNotNone(protocol.validate_tilt_speed(None))
 
+    def test_hall_replies(self):
+        self.assertEqual(protocol.parse_hall_status("HALL on=1 magnet=0"),
+                         {"on": True, "magnet": False})
+        self.assertIsNone(protocol.parse_hall_status("ERR: send F, FC, FX, F?, FV-100..100 or FT50..5000"))
+        self.assertEqual(protocol.parse_hall_done("INFO: hall stop after ms 312"), (True, 312))
+        self.assertEqual(protocol.parse_hall_done("INFO: no magnet, stopped after ms 800"),
+                         (False, 800))
+        self.assertIsNone(protocol.parse_hall_done("INFO: shooter off, no keepalive"))
+
     def test_shooter_replies(self):
         self.assertEqual(protocol.parse_shooter_status("SHOOTER state=cont spd=-50 ms=1200"),
                          {"state": "cont", "speed": -50, "shot_ms": 1200})
