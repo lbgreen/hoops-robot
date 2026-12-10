@@ -84,10 +84,14 @@ The tilt commands of the test sketch work the same (`C`, `B`–`E`, `?`), except
 | `FT50` … `FT5000` | Shot time in ms<br>발사 시간(ms) |
 | `F?` | Shooter status, speed and shot time<br>발사 상태, 속도, 발사 시간 |
 | `FH1` / `FH0` | Hall stop on / off, stored in EEPROM; on by default, `FH0` only as a fallback if the sensor fails. On: a single shot ends when the next magnet reaches the sensor and reports `INFO: hall stop after ms 312`; the shot time `FT` is then only the safety limit (`INFO: no magnet, stopped after ms …`)<br>홀 정지 켜기/끄기, EEPROM에 저장; 기본은 켜짐이며 `FH0`은 센서 고장 시 대비용입니다. 켜면 한 발은 다음 자석이 센서에 오면 끝나고 `INFO: hall stop after ms 312`를 보냅니다. 발사 시간 `FT`는 안전 한도일 뿐입니다(`INFO: no magnet, stopped after ms …`) |
+| `P60` … `P170` | Angle shot: the tilt rises to the angle, waits `PW` ms, the shooter runs `PT` ms (magnets ignored), then the tilt returns to where it was, but at most to 104° (below 105° the robot stays under 20 cm), while the shooter turns on to the next magnet. Needs `C` first. Ends with `INFO: angle shot done, tilt A…`; `S` or `FX` abort it and hold the tilt where it is<br>각도 발사: 기울기를 그 각도로 올리고 `PW` ms 기다린 뒤 발사 모터를 `PT` ms(자석 무시) 돌리고, 기울기는 원래 각도(최대 104°, 105° 아래에서 로봇은 20cm 아래)로 돌아가며 발사 모터는 다음 자석까지 돕니다. 먼저 `C`가 필요합니다. 끝나면 `INFO: angle shot done, tilt A…`; `S`나 `FX`는 중단하고 기울기를 그 자리에 유지합니다 |
+| `PT100` … `PT10000` | Angle shot run time in ms, stored in EEPROM; default 2000<br>각도 발사 실행 시간(ms), EEPROM에 저장; 기본값 2000 |
+| `PW0` … `PW3000` | Wait at the angle before the shooter starts, in ms, stored in EEPROM; default 100<br>발사 모터 시작 전 각도에서 기다리는 시간(ms), EEPROM에 저장; 기본값 100 |
+| `P?` | Angle shot settings and state, e.g. `ANGLESHOT run=2000 wait=100 limit=A104 state=idle`<br>각도 발사 설정과 상태. 예: `ANGLESHOT run=2000 wait=100 limit=A104 state=idle` |
 | `FH?` | Hall stop setting and whether the sensor sees a magnet now, e.g. `HALL on=1 magnet=0`<br>홀 정지 설정과 지금 센서가 자석을 보는지. 예: `HALL on=1 magnet=0` |
 | `S` | Tilt holds its position **and** the shooter stops<br>기울기는 위치를 유지하고 **발사 서보도** 정지 |
 | `K` | Keepalive, no reply<br>연결 유지 신호, 응답 없음 |
-| `V` | Firmware version, shooter direction, the Uno's supply voltage in mV (about ±10 %) and seconds since start, e.g. `ROBOT fw=5 dir=-1 vcc=4980 up=12`<br>펌웨어 버전, 발사 방향, Uno 전원 전압(mV, 약 ±10%), 시작 후 초. 예: `ROBOT fw=5 dir=-1 vcc=4980 up=12` |
+| `V` | Firmware version, shooter direction, the Uno's supply voltage in mV (about ±10 %) and seconds since start, e.g. `ROBOT fw=7 dir=-1 vcc=4980 up=12`<br>펌웨어 버전, 발사 방향, Uno 전원 전압(mV, 약 ±10%), 시작 후 초. 예: `ROBOT fw=7 dir=-1 vcc=4980 up=12` |
 | `R10` … `R600` | Tilt speed in °/s, stored in EEPROM; default 120 (the test sketch moves at 45). The servo cannot go faster than its own top speed (about 300°/s under load)<br>기울기 속도(°/초), EEPROM에 저장; 기본값 120(시험 스케치는 45). 서보 자체 최고 속도(부하 시 약 300°/초)보다 빠를 수는 없습니다 |
 | `R?` | Tilt speed, e.g. `TILT speed=120`<br>기울기 속도. 예: `TILT speed=120` |
 

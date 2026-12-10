@@ -117,6 +117,21 @@ class TiltHelpers(unittest.TestCase):
                          (False, 800))
         self.assertIsNone(protocol.parse_hall_done("INFO: shooter off, no keepalive"))
 
+    def test_angle_shot_replies(self):
+        self.assertEqual(protocol.parse_angle_status("ANGLESHOT run=2000 limit=A104 state=idle"),
+                         {"run_ms": 2000, "wait_ms": None, "limit": 104, "state": "idle"})
+        self.assertEqual(
+            protocol.parse_angle_status("ANGLESHOT run=2000 wait=500 limit=A104 state=settle"),
+            {"run_ms": 2000, "wait_ms": 500, "limit": 104, "state": "settle"})
+        self.assertIsNotNone(protocol.validate_angle_shot(140, 2000, 3001))
+        self.assertEqual(protocol.parse_angle_started("OK: angle shot A140, back to A90"),
+                         (140, 90))
+        self.assertEqual(protocol.parse_angle_done("INFO: angle shot done, tilt A104"), 104)
+        self.assertIsNone(protocol.parse_angle_status("ERR: send A-E, A<degrees>, S, ?, F, FC or FX"))
+        self.assertIsNone(protocol.validate_angle_shot(140, 2000))
+        self.assertIsNotNone(protocol.validate_angle_shot(175, 2000))
+        self.assertIsNotNone(protocol.validate_angle_shot(140, 50))
+
     def test_shooter_replies(self):
         self.assertEqual(protocol.parse_shooter_status("SHOOTER state=cont spd=-50 ms=1200"),
                          {"state": "cont", "speed": -50, "shot_ms": 1200})

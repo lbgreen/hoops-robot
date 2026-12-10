@@ -168,6 +168,55 @@ def parse_hall_done(line):
     return match.group(1) == "hall stop", int(match.group(2))
 
 
+# ---- Angle shot: hoops_robot v6 (P<angle>, PT<ms>, P?) ----------------------
+# ---- 각도 발사: hoops_robot v6 ------------------------------------------------
+
+# Below this tilt angle the robot stays under 20 cm; the angle shot returns below it.
+# 이 기울기 각도 아래에서 로봇은 20cm 아래에 있으며, 각도 발사는 그 아래로 돌아옵니다.
+HEIGHT_LIMIT_ANGLE = 105
+MIN_RUN_MS = 100
+MAX_RUN_MS = 10000
+
+_ANGLE_STATUS = re.compile(r"ANGLESHOT run=(\d+)(?: wait=(\d+))? limit=A(\d+) state=(\w+)")
+MAX_WAIT_MS = 3000
+_ANGLE_STARTED = re.compile(r"OK: angle shot A(\d+), back to A(\d+)")
+_ANGLE_DONE = re.compile(r"INFO: angle shot done, tilt A(\d+)")
+
+
+def parse_angle_status(reply):
+    """{'run_ms', 'wait_ms', 'limit', 'state'} from
+    'ANGLESHOT run=2000 wait=500 limit=A104 state=idle' (v6 has no wait: None)."""
+    match = _ANGLE_STATUS.fullmatch(reply.strip())
+    if not match:
+        return None
+    wait = match.group(2)
+    return {"run_ms": int(match.group(1)), "wait_ms": int(wait) if wait else None,
+            "limit": int(match.group(3)), "state": match.group(4)}
+
+
+def parse_angle_started(reply):
+    """(angle, return_angle) from 'OK: angle shot A140, back to A90', else None."""
+    match = _ANGLE_STARTED.fullmatch(reply.strip())
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def parse_angle_done(line):
+    """Return angle from 'INFO: angle shot done, tilt A90', else None."""
+    match = _ANGLE_DONE.fullmatch(line.strip())
+    return int(match.group(1)) if match else None
+
+
+def validate_angle_shot(angle, run_ms, wait_ms=0):
+    """Error text for an unusable angle shot, or None."""
+    if angle is None or not HARD_MIN_ANGLE <= angle <= HARD_MAX_ANGLE:
+        return f"The shot angle must be {HARD_MIN_ANGLE} to {HARD_MAX_ANGLE} degrees."
+    if run_ms is None or not MIN_RUN_MS <= run_ms <= MAX_RUN_MS:
+        return f"The run time must be {MIN_RUN_MS} to {MAX_RUN_MS} ms."
+    if wait_ms is None or not 0 <= wait_ms <= MAX_WAIT_MS:
+        return f"The wait must be 0 to {MAX_WAIT_MS} ms."
+    return None
+
+
 def validate_shooter(speed, shot_ms):
     """Error text for unusable shooter settings, or None."""
     if speed is None or not -100 <= speed <= 100:

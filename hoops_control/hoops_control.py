@@ -104,6 +104,9 @@ class HoopsControl:
         self.shooter_checked = False     # 'F?' has been answered
         self.shooter_ok = False          # ... with a SHOOTER status line
         self.hall_ok = False             # 'FH?' answered (hoops_robot v5)
+        self.angle_ok = False            # 'P?' answered (hoops_robot v6)
+        self.angle_running = False       # an angle shot is under way on the Arduino
+        self.angle_wait_ok = False       # the sketch has the wait before shooting (v7)
         self.shot_pending = False        # F sent, reply not yet in
         self.shot_until = 0.0            # monotonic time when the shot has stopped
         self.continuous = False
@@ -322,11 +325,38 @@ class HoopsControl:
                                        command=self.save_shooter)
         self.shooter_save.pack(side="left")
 
+        angle = ttk.Frame(frame)
+        angle.grid(row=3, column=0, sticky="w", pady=4)
+        ttk.Label(angle, text="Angle shot").pack(side="left")
+        self.angle_var = tk.StringVar(value="140")
+        ttk.Spinbox(angle, from_=protocol.HARD_MIN_ANGLE, to=protocol.HARD_MAX_ANGLE, width=5,
+                    textvariable=self.angle_var).pack(side="left", padx=(6, 2))
+        ttk.Label(angle, text="°").pack(side="left", padx=(0, 6))
+        self.angle_button = ttk.Button(angle, text="Fire at angle", takefocus=False,
+                                       command=self.fire_angle)
+        self.angle_button.pack(side="left", padx=(0, 12))
+        ttk.Label(angle, text="Run").pack(side="left")
+        self.run_ms_var = tk.StringVar(value="2000")
+        ttk.Spinbox(angle, from_=protocol.MIN_RUN_MS, to=protocol.MAX_RUN_MS, increment=100,
+                    width=6, textvariable=self.run_ms_var).pack(side="left", padx=(6, 2))
+        ttk.Label(angle, text="ms").pack(side="left", padx=(0, 6))
+        ttk.Label(angle, text="Wait").pack(side="left")
+        self.wait_ms_var = tk.StringVar(value="100")
+        ttk.Spinbox(angle, from_=0, to=protocol.MAX_WAIT_MS, increment=100,
+                    width=5, textvariable=self.wait_ms_var).pack(side="left", padx=(6, 2))
+        ttk.Label(angle, text="ms").pack(side="left", padx=(0, 6))
+        self.angle_save = ttk.Button(angle, text="Save", takefocus=False,
+                                     command=self.save_angle_run)
+        self.angle_save.pack(side="left")
+
         ttk.Label(frame, style="Hint.TLabel", wraplength=420, justify="left", text=(
             "Unhook the spring for the first tests. With Hall stop a shot ends at the next "
             "magnet and the time is only a safety limit; without it the time sets the shot. "
-            "A negative speed reverses. Continuous stops by itself 2 s after the link is "
-            "lost.")).grid(row=3, column=0, sticky="w", pady=(4, 0))
+            "Angle shot: the tilt rises to the angle and waits Wait ms to settle, the "
+            "shooter runs for Run ms, then the "
+            f"tilt returns below {protocol.HEIGHT_LIMIT_ANGLE}° while the shooter turns on to "
+            "the magnet. Hold here, Stop shooter or Esc stop it. Continuous stops by itself "
+            "2 s after the link is lost.")).grid(row=4, column=0, sticky="w", pady=(4, 0))
 
     def _build_drive(self, frame):
         frame.columnconfigure(1, weight=1)
@@ -669,6 +699,9 @@ class HoopsControl:
     def tilt_go(self, angle):
         if not self._tilt_allowed():
             return
+        if self.angle_running:
+            self._log("! The angle shot moves the tilt: wait for it, or press Hold here.")
+            return
         angle = protocol.clamp(angle, self.tilt_low, self.tilt_high)
         self.tilt_goal = angle
         self._tilt_send(protocol.tilt_command(angle))
@@ -744,7 +777,8 @@ class HoopsControl:
         return True
 
     def _shooter_busy(self):
-        return self.continuous or self.shot_pending or time.monotonic() < self.shot_until
+        return (self.continuous or self.shot_pending or self.angle_running
+                or time.monotonic() < self.shot_until)
 
     def shoot_once(self):
         if not self._shooter_allowed():
@@ -785,6 +819,71 @@ class HoopsControl:
             self.arduino.request(f"FT{shot_ms}")
             self.arduino.request("F?")
         self.root.focus_set()
+
+    def fire_angle(self):
+        try:
+            angle, run_ms = int(self.angle_var.get()), int(self.run_ms_var.get())
+        except ValueError:
+            angle = run_ms = None
+        error = protocol.validate_angle_shot(angle, run_ms)
+        if error:
+            messagebox.showerror("Angle shot", error)
+        elif not self._shooter_allowed():
+            pass
+        elif not self.angle_ok:
+            self._log("! The angle shot needs hoops_robot v6 on the Uno.")
+        elif not self.tilt_on:
+            self._log("! Press Start first: the sketch begins at 90°.")
+        elif self._shooter_busy():
+            self._log("! The shooter is still running.")
+        else:
+            self.tilt_next = None
+            self.arduino.request(f"P{angle}")
+        self.root.focus_set()
+
+    def save_angle_run(self):
+        try:
+            run_ms, wait_ms = int(self.run_ms_var.get()), int(self.wait_ms_var.get())
+        except ValueError:
+            run_ms = wait_ms = None
+        error = protocol.validate_angle_shot(protocol.START_ANGLE, run_ms, wait_ms)
+        if error:
+            messagebox.showerror("Angle shot", error)
+        elif self._shooter_allowed(need_armed=False) and self.angle_ok:
+            self.arduino.request(f"PT{run_ms}")
+            if self.angle_wait_ok:
+                self.arduino.request(f"PW{wait_ms}")
+            else:
+                self._log("! The wait before shooting needs hoops_robot v7 on the Uno.")
+            self.arduino.request("P?")
+        self.root.focus_set()
+
+    def _on_angle_reply(self, command, reply, clock):
+        if command == "P?":
+            status = protocol.parse_angle_status(reply)
+            self.angle_ok = status is not None
+            if status is not None:
+                self.run_ms_var.set(str(status["run_ms"]))
+                self.angle_wait_ok = status["wait_ms"] is not None
+                if self.angle_wait_ok:
+                    self.wait_ms_var.set(str(status["wait_ms"]))
+            return
+        if command.startswith("PT"):
+            return
+        started = protocol.parse_angle_started(reply)
+        if started is not None:
+            angle, back = started
+            self.angle_running = True
+            self.tilt.move(angle, clock)
+            self.tilt_goal = angle
+            self._log(f"Angle shot: up to {angle}°, shooting, then back to {back}°.")
+
+    def _angle_finished(self):
+        self.angle_running = False
+        self.shot_until = 0.0
+        # Learn where the Arduino left the tilt.
+        # 아두이노가 기울기를 어디에 두었는지 묻습니다.
+        self.arduino.request("?")
 
     def _hall_changed(self):
         wanted = self.hall_var.get()
@@ -848,6 +947,9 @@ class HoopsControl:
             self._show_hall(command == "FH1")
         elif command == "FC" and reply.startswith("OK: continuous"):
             self._start_continuous()
+        elif command == "FX" and reply.startswith("OK") and self.angle_running:
+            self._end_continuous()
+            self._angle_finished()
         elif command == "FX" and reply.startswith("OK"):
             self._end_continuous()
             self.shot_until = 0.0
@@ -894,6 +996,7 @@ class HoopsControl:
             self.arduino.request("?")
             self.arduino.request("F?")
             self.arduino.request("FH?")
+            self.arduino.request("P?")
             self.arduino.request("R?")
             self.arduino.request("V")
         elif kind == "arduino_disconnected":
@@ -909,6 +1012,8 @@ class HoopsControl:
                 self._arduino_restarted()
         elif kind == "arduino_line":
             self._log(f"← {event[1]}")
+            if protocol.parse_angle_done(event[1]) is not None:
+                self._angle_finished()
             done = protocol.parse_hall_done(event[1])
             if done is not None:
                 # The shot has ended; the sketch takes the next F at once.
@@ -969,6 +1074,7 @@ class HoopsControl:
         self.tilt_inflight = self.tilt_next = None
         self.shot_pending = False
         self.shot_until = 0.0
+        self.angle_running = False
         self._end_continuous()
         self.restart_note = True
         self._log("! The Arduino restarted by itself, almost always because the supply "
@@ -981,6 +1087,7 @@ class HoopsControl:
         self.tilt_inflight = self.tilt_next = None
         self.shooter_checked = self.shooter_ok = False
         self.hall_ok = False
+        self.angle_ok = self.angle_running = self.angle_wait_ok = False
         self._show_hall(False)
         self.tilt_speed_ok = False
         self.tilt.speed = protocol.TILT_DEG_PER_S
@@ -1026,6 +1133,8 @@ class HoopsControl:
             self._on_shooter_reply(command.upper(), reply, clock)
         elif command.upper().startswith("R"):
             self._on_tilt_speed_reply(reply, clock)
+        elif command.upper().startswith("P"):
+            self._on_angle_reply(command.upper(), reply, clock)
         elif command == "?":
             known, on, target, current = protocol.parse_status(reply)
             self.sketch_ok = known
@@ -1053,6 +1162,7 @@ class HoopsControl:
             elif reply.startswith("STOP"):
                 self._end_continuous()
                 self.shot_until = 0.0
+                self.angle_running = False
                 self.arduino.request("?")
             elif reply.startswith("ERR") and "first" in reply and self.tilt_on:
                 # The Uno restarted (for example a power dip) and needs C again.
@@ -1089,7 +1199,9 @@ class HoopsControl:
             text = "Servo off · Start jumps to 90° at full speed"
         else:
             clock = time.monotonic()
-            if self.tilt.moving(clock):
+            if self.angle_running:
+                text = "Angle shot running …"
+            elif self.tilt.moving(clock):
                 text = f"Moving to {self.tilt.target}° · now ≈ {self.tilt.now(clock):.0f}°"
             else:
                 text = f"Holding {self.tilt.target}°"
@@ -1130,6 +1242,9 @@ class HoopsControl:
         set_enabled(self.shooter_stop_button, ready)
         set_enabled(self.shooter_save, ready and not busy)
         set_enabled(self.hall_check, ready and self.hall_ok and not busy)
+        set_enabled(self.angle_button, ready and armed and self.angle_ok and self.tilt_on
+                    and not busy)
+        set_enabled(self.angle_save, ready and self.angle_ok and not busy)
 
     def _update_controls(self):
         self._update_shooter_buttons()

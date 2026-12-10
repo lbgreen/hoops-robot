@@ -59,7 +59,9 @@ Uno에 [hoops_robot](../hoops_robot/README.md)이 필요합니다. 시험 스케
    **Continuous**는 **Stop continuous**, **Stop shooter**, **STOP ALL**/**Esc** 또는 Armed 해제까지 돕니다. 연결이 끊기면 아두이노가 2초 안에 스스로 멈춥니다.
 4. **Hall stop** (hoops_robot v5, sensor on D3): a shot ends at the next magnet or at the time, whichever comes first, so the time becomes the **Safety limit**. The window allows the next shot as soon as the Arduino reports the stop, and warns if no magnet came.
    **Hall stop**(hoops_robot v5, D3의 센서): 한 발은 다음 자석이나 시간 중 먼저 오는 쪽에서 끝나므로 시간은 **Safety limit**(안전 한도)가 됩니다. 아두이노가 정지를 알리면 창은 바로 다음 발사를 허용하고, 자석이 오지 않았으면 경고합니다.
-5. **Speed** (negative reverses) and **Shot time** are stored on the Arduino with **Save to Arduino**. Calibrate them as described in [hoops_robot](../hoops_robot/README.md#calibrating-a-shot).
+5. **Fire at angle** (hoops_robot v7, needs Start and Armed): the tilt rises to the angle, waits **Wait** ms, the shooter runs **Run** ms, then the tilt returns below 105° while the shooter turns on to the magnet. **Save** stores Run and Wait on the Arduino. Set the allowed range to 60–104° to stay under 20 cm when moving by hand.
+   **Fire at angle**(hoops_robot v7, Start와 Armed 필요): 기울기를 그 각도로 올리고 **Wait** ms 기다린 뒤 발사 모터를 **Run** ms 돌리고, 기울기는 105° 아래로 돌아가며 발사 모터는 자석까지 돕니다. **Save**는 Run과 Wait를 아두이노에 저장합니다. 손으로 움직일 때 20cm 아래에 있으려면 허용 범위를 60~104°로 두세요.
+6. **Speed** (negative reverses) and **Shot time** are stored on the Arduino with **Save to Arduino**. Calibrate them as described in [hoops_robot](../hoops_robot/README.md#calibrating-a-shot).
    **Speed**(음수는 반대 방향)와 **Shot time**은 **Save to Arduino**로 아두이노에 저장됩니다. [hoops_robot](../hoops_robot/README.md#calibrating-a-shot)의 설명대로 보정하세요.
 
 ## EV3

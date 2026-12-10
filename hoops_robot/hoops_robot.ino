@@ -38,7 +38,7 @@ const byte SHOOTER_PIN = 6;
 const byte HALL_PIN = 3;
 // Reported by V; raise it with every change uploaded to the robot.
 // V로 보고되며, 로봇에 올리는 변경마다 올리세요.
-const byte FIRMWARE_VERSION = 5;
+const byte FIRMWARE_VERSION = 7;
 
 // Pulse width for 0 and 180 degrees. 1000..2000 us is the common spec;
 // if A10/A170 do not reach the ends, try 500..2500 after measuring.
@@ -119,10 +119,49 @@ struct HallSettings {
 // 피니언이 처음 서 있던 자석에서 바로 멈추지 않습니다.
 const unsigned long HALL_ARM_MS = 30;
 
+// Angle shot (P<angle>): raise the tilt to the angle, wait (PW) until the servo has
+// really got there and settled, run the shooter for the run time (PT, magnets
+// ignored), then lower the tilt and let the shooter turn on to
+// the next magnet. The tilt returns to where it was, but always below
+// HEIGHT_LIMIT_ANGLE, under which the robot stays below 20 cm.
+// 각도 발사(P<angle>): 기울기를 그 각도로 올리고, 서보가 실제로 도착해 멈출 때까지
+// 기다린 뒤(PW), 발사 모터를 실행 시간(PT, 자석 무시)만큼 돌리고, 기울기를 내리면서 발사 모터는 다음 자석까지 계속 돕니다.
+// 기울기는 원래 각도로 돌아가지만 항상 HEIGHT_LIMIT_ANGLE 아래입니다. 그 아래에서
+// 로봇은 20cm 아래에 있습니다.
+const int HEIGHT_LIMIT_ANGLE = 105;
+const int ANGLE_SHOT_EEPROM_ADDRESS = 16;
+const uint16_t ANGLE_SHOT_MAGIC = 0x4153;
+const unsigned int MIN_RUN_MS = 100;
+const unsigned int MAX_RUN_MS = 10000;
+struct AngleShotSettings {
+  uint16_t magic;
+  uint16_t runMs;
+};
+// The pulse reaches the angle before the servo does; this wait lets the servo
+// catch up and the launcher stop swinging before the shooter starts.
+// 펄스가 서보보다 먼저 각도에 도달합니다. 이 대기 시간 동안 서보가 따라오고
+// 발사대 흔들림이 멈춘 뒤 발사 모터가 시작합니다.
+const int ANGLE_WAIT_EEPROM_ADDRESS = 20;
+const uint16_t ANGLE_WAIT_MAGIC = 0x5057;
+const unsigned int MAX_WAIT_MS = 3000;
+struct AngleWaitSettings {
+  uint16_t magic;
+  uint16_t waitMs;
+};
+
+enum SequencePhase : byte {
+  SEQ_IDLE,
+  SEQ_RAISE,
+  SEQ_SETTLE,
+  SEQ_SPIN,
+  SEQ_RETURN
+};
+
 enum ShooterMode : byte {
   SHOOTER_OFF,
   SHOOTER_SHOT,
   SHOOTER_CONTINUOUS,
+  SHOOTER_SEQUENCE,
   SHOOTER_STOPPING
 };
 
@@ -156,6 +195,13 @@ HallSettings hall = {HALL_MAGIC, 1};
 volatile bool hallArmed = false;
 volatile bool hallHit = false;
 unsigned long hallClearSince = 0;
+
+AngleShotSettings angleShot = {ANGLE_SHOT_MAGIC, 2000};
+AngleWaitSettings angleWait = {ANGLE_WAIT_MAGIC, 100};
+SequencePhase seqPhase = SEQ_IDLE;
+int seqAngle = CENTER_ANGLE;
+int seqReturnAngle = CENTER_ANGLE;
+unsigned long seqSince = 0;
 
 const long PULSE_SPAN_US = PULSE_180_US - PULSE_0_US;
 
@@ -306,7 +352,26 @@ int shooterPulse() {
 }
 
 bool shooterRunning() {
-  return shooterMode == SHOOTER_SHOT || shooterMode == SHOOTER_CONTINUOUS;
+  return shooterMode == SHOOTER_SHOT || shooterMode == SHOOTER_CONTINUOUS ||
+         shooterMode == SHOOTER_SEQUENCE;
+}
+
+// ---- Tilt target / 기울기 목표 ---------------------------------------------------
+
+void setTiltTarget(int angle) {
+  targetAngle = angle;
+  targetUs = angleToPulse(angle);
+  lastStep = millis();
+  stepRemainder = 0;
+}
+
+void holdTilt() {
+  targetUs = currentUs;
+  if (positioned) targetAngle = pulseToAngle(currentUs);
+}
+
+bool sequenceRunning() {
+  return seqPhase != SEQ_IDLE;
 }
 
 // ---- Hall sensor / 홀 센서 ------------------------------------------------------
@@ -362,7 +427,7 @@ void handleShooter(Stream &port, const char *arg, byte length) {
   char sub = length > 0 ? toupper(arg[0]) : 0;
 
   if (length == 0) {
-    if (shooterRunning()) {
+    if (shooterRunning() || sequenceRunning()) {
       port.println(F("ERR: shooter busy"));
       return;
     }
@@ -377,6 +442,7 @@ void handleShooter(Stream &port, const char *arg, byte length) {
     switch (shooterMode) {
       case SHOOTER_SHOT: port.print(F("shot")); break;
       case SHOOTER_CONTINUOUS: port.print(F("cont")); break;
+      case SHOOTER_SEQUENCE: port.print(F("angle")); break;
       default: port.print(F("off")); break;
     }
     port.print(F(" spd="));
@@ -386,12 +452,22 @@ void handleShooter(Stream &port, const char *arg, byte length) {
     return;
   }
   if (length == 1 && sub == 'C') {
+    if (sequenceRunning()) {
+      port.println(F("ERR: shooter busy"));
+      return;
+    }
     startShooter(SHOOTER_CONTINUOUS);
     port.println(F("OK: continuous"));
     return;
   }
   if (length == 1 && sub == 'X') {
     stopShooter();
+    if (sequenceRunning()) {
+      // An aborted angle shot holds the tilt where it is.
+      // 중단된 각도 발사는 기울기를 현재 위치에 유지합니다.
+      seqPhase = SEQ_IDLE;
+      holdTilt();
+    }
     port.println(F("OK: shooter off"));
     return;
   }
@@ -451,6 +527,15 @@ void updateShooter() {
         }
       }
       break;
+    case SHOOTER_SEQUENCE:
+      if (hallHit) {
+        stopShooter();
+        reportBoth(F("INFO: hall stop after ms "), now - shooterSince);
+      } else if (seqPhase == SEQ_RETURN && now - shooterSince >= shooter.shotMs) {
+        stopShooter();
+        reportBoth(F("INFO: no magnet, stopped after ms "), shooter.shotMs);
+      }
+      break;
     case SHOOTER_CONTINUOUS:
       if (now - lastLineMs >= KEEPALIVE_TIMEOUT_MS) {
         stopShooter();
@@ -464,6 +549,130 @@ void updateShooter() {
         // 새 펄스는 없으며, 이미 나가는 펄스는 OCR1B에서 끝납니다.
         shooterPulsing = false;
         shooterMode = SHOOTER_OFF;
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+// ---- Angle shot / 각도 발사 -----------------------------------------------------
+
+void loadAngleShot() {
+  AngleShotSettings stored;
+  EEPROM.get(ANGLE_SHOT_EEPROM_ADDRESS, stored);
+  if (stored.magic == ANGLE_SHOT_MAGIC && stored.runMs >= MIN_RUN_MS &&
+      stored.runMs <= MAX_RUN_MS) {
+    angleShot = stored;
+  }
+  AngleWaitSettings wait;
+  EEPROM.get(ANGLE_WAIT_EEPROM_ADDRESS, wait);
+  if (wait.magic == ANGLE_WAIT_MAGIC && wait.waitMs <= MAX_WAIT_MS) angleWait = wait;
+}
+
+void handleAngleShot(Stream &port, const char *arg, byte length) {
+  char sub = length > 0 ? toupper(arg[0]) : 0;
+  if (length == 1 && sub == '?') {
+    port.print(F("ANGLESHOT run="));
+    port.print(angleShot.runMs);
+    port.print(F(" wait="));
+    port.print(angleWait.waitMs);
+    port.print(F(" limit=A"));
+    port.print(HEIGHT_LIMIT_ANGLE - 1);
+    port.print(F(" state="));
+    switch (seqPhase) {
+      case SEQ_RAISE: port.println(F("raise")); break;
+      case SEQ_SETTLE: port.println(F("settle")); break;
+      case SEQ_SPIN: port.println(F("spin")); break;
+      case SEQ_RETURN: port.println(F("return")); break;
+      default: port.println(F("idle")); break;
+    }
+    return;
+  }
+  long value = 0;
+  if (sub == 'W') {
+    if (parseNumber(arg + 1, length - 1, value) && value >= 0 && value <= MAX_WAIT_MS) {
+      angleWait.waitMs = value;
+      EEPROM.put(ANGLE_WAIT_EEPROM_ADDRESS, angleWait);
+      port.print(F("OK: angle shot wait "));
+      port.println(value);
+    } else {
+      port.println(F("ERR: send PW0..PW3000"));
+    }
+    return;
+  }
+  if (sub == 'T') {
+    if (parseNumber(arg + 1, length - 1, value) && value >= MIN_RUN_MS && value <= MAX_RUN_MS) {
+      angleShot.runMs = value;
+      EEPROM.put(ANGLE_SHOT_EEPROM_ADDRESS, angleShot);
+      port.print(F("OK: angle shot run "));
+      port.println(value);
+    } else {
+      port.println(F("ERR: send PT100..PT10000"));
+    }
+    return;
+  }
+  if (length == 0 || arg[0] < '0' || arg[0] > '9' || !parseNumber(arg, length, value) ||
+      value < MIN_ANGLE || value > MAX_ANGLE) {
+    port.println(F("ERR: send P60..P170, PT<ms>, PW<ms> or P?"));
+    return;
+  }
+  if (!positioned) {
+    port.println(F("ERR: center with C or A90 first"));
+    return;
+  }
+  if (shooterRunning() || sequenceRunning()) {
+    port.println(F("ERR: shooter busy"));
+    return;
+  }
+  seqAngle = value;
+  seqReturnAngle = min(targetAngle, HEIGHT_LIMIT_ANGLE - 1);
+  setTiltTarget(seqAngle);
+  seqPhase = SEQ_RAISE;
+  port.print(F("OK: angle shot A"));
+  port.print(seqAngle);
+  port.print(F(", back to A"));
+  port.println(seqReturnAngle);
+}
+
+void updateSequence() {
+  unsigned long now = millis();
+  switch (seqPhase) {
+    case SEQ_RAISE:
+      if (currentUs == targetUs) {
+        seqSince = now;
+        seqPhase = SEQ_SETTLE;
+      }
+      break;
+    case SEQ_SETTLE:
+      // The shooter starts only after the wait at the angle.
+      // 발사 모터는 각도에서 기다린 뒤에야 시작합니다.
+      if (now - seqSince >= angleWait.waitMs) {
+        startShooter(SHOOTER_SEQUENCE);
+        seqSince = now;
+        seqPhase = SEQ_SPIN;
+      }
+      break;
+    case SEQ_SPIN:
+      if (now - seqSince >= angleShot.runMs) {
+        setTiltTarget(seqReturnAngle);
+        seqPhase = SEQ_RETURN;
+        if (hall.on) {
+          // From now on the next magnet stops the shooter; one already in
+          // front of the sensor stops it at once.
+          // 이제부터 다음 자석이 발사 모터를 멈춥니다. 이미 센서 앞에 있으면 바로 멈춥니다.
+          shooterSince = now;
+          hallArmed = true;
+          if (magnetSeen()) hallInterrupt();
+        } else {
+          stopShooter();
+        }
+      }
+      break;
+    case SEQ_RETURN:
+      if (!shooterRunning() && currentUs == targetUs) {
+        seqPhase = SEQ_IDLE;
+        reportBoth(F("INFO: angle shot done, tilt A"), seqReturnAngle);
       }
       break;
     default:
@@ -522,6 +731,10 @@ void handleCommand(Stream &port, const InputState &input) {
     handleTiltSpeed(port, input.line + 1, input.length - 1);
     return;
   }
+  if (input.line[0] == 'P' || input.line[0] == 'p') {
+    handleAngleShot(port, input.line + 1, input.length - 1);
+    return;
+  }
 
   if (input.length == 1 && input.line[0] == '?') {
     if (!positioned) {
@@ -539,10 +752,17 @@ void handleCommand(Stream &port, const InputState &input) {
   if (input.length == 1 && (input.line[0] == 's' || input.line[0] == 'S')) {
     // Stop everything: tilt holds its position, shooter stops.
     // 모두 정지: 기울기는 현재 위치를 유지하고 발사 모터는 멈춥니다.
-    targetUs = currentUs;
-    if (positioned) targetAngle = pulseToAngle(currentUs);
+    holdTilt();
     stopShooter();
+    seqPhase = SEQ_IDLE;
     port.println(F("STOP: position held, shooter off"));
+    return;
+  }
+
+  // The angle shot moves the tilt itself; S or FX stops it first.
+  // 각도 발사가 기울기를 직접 움직이므로, 먼저 S나 FX로 멈추세요.
+  if (sequenceRunning()) {
+    port.println(F("ERR: angle shot running, send S to stop it"));
     return;
   }
 
@@ -578,10 +798,7 @@ void handleCommand(Stream &port, const InputState &input) {
     tiltAttach();
     positioned = true;
   }
-  targetAngle = angle;
-  targetUs = angleToPulse(angle);
-  lastStep = millis();
-  stepRemainder = 0;
+  setTiltTarget(angle);
   port.print(F("OK: target A"));
   port.println(angle);
 }
@@ -614,16 +831,17 @@ void setup() {
   loadShooter();
   loadTilt();
   loadHall();
+  loadAngleShot();
   pinMode(HALL_PIN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(HALL_PIN), hallInterrupt, FALLING);
   Serial.begin(115200);
   bluetooth.begin(9600);
-  Serial.println(F("Hoops robot v5: C first, then B-E or A60..A170; R speed; F shot, FC/FX, FH hall; V status"));
+  Serial.println(F("Hoops robot v7: C first, then B-E or A60..A170; R speed; F shot, FC/FX, FH hall; P angle shot; V status"));
   // Also over Bluetooth: if the module stayed connected through a supply dip,
   // the control window sees that the Uno restarted and the tilt servo went limp.
   // 블루투스로도 보냅니다: 전압 강하 중에도 모듈 연결이 유지되면, 제어 창이 Uno가
   // 다시 시작해 기울기 서보에 힘이 빠졌다는 것을 알 수 있습니다.
-  bluetooth.println(F("Hoops robot v5 restarted"));
+  bluetooth.println(F("Hoops robot v7 restarted"));
 }
 
 void loop() {
@@ -643,5 +861,6 @@ void loop() {
     }
     tiltWrite(currentUs);
   }
+  updateSequence();
   updateShooter();
 }
